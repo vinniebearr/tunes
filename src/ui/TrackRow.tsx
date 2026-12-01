@@ -3,6 +3,8 @@ import type { Track } from "../lib/types";
 import { cleanAuthor, cleanTitle, formatTime, thumb } from "../lib/util";
 import { dl, songState, syncAll } from "../lib/downloader";
 import { current, player } from "../lib/player";
+import { saved } from "../lib/storage";
+import { warm } from "../lib/yt";
 import { openSheet } from "./nav";
 import { IAlert, ICloud, IDrag, IMore, IOffline, IPlusCircle, ISaved } from "./icons";
 
@@ -59,7 +61,14 @@ export function TrackRow(props: {
 }) {
   const isCurrent = () => current()?.id === props.track.id;
   return (
-    <div class="row track" data-row classList={{ current: isCurrent() }} onClick={() => !props.editing && props.onPlay()}>
+    <div
+      class="row track"
+      data-row
+      classList={{ current: isCurrent() }}
+      // Start looking the song up as soon as a finger touches it (saves ~0.5–1s on tap).
+      onPointerDown={() => !props.editing && !saved[props.track.id] && warm(props.track.id, { check: false })}
+      onClick={() => !props.editing && props.onPlay()}
+    >
       <Show when={props.editing && props.onRemove}>
         <button class="row-remove" aria-label="Remove" onClick={(e) => { e.stopPropagation(); props.onRemove!(); }}>
           <span />

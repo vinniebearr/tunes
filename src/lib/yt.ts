@@ -1,6 +1,8 @@
 /** YouTube data via the Invidious API (search, stream formats, radio). */
 import { apiFetch, record } from "./instances";
 import type { Quality, Track } from "./types";
+import { lsGet, lsSet } from "./util";
+import { lib } from "./library";
 
 interface InvVideo {
   type?: string;
@@ -63,8 +65,103 @@ export async function suggestions(q: string, signal?: AbortSignal): Promise<stri
 
 /* ---------- streams ---------- */
 
-const infoCache = new Map<string, VideoInfo>();
 const INFO_TTL = 3 * 3600 * 1000; // stream URLs expire after ~6h
+const CACHE_KEY = "tunes.streams.v1";
+const CACHE_MAX = 40;
+
+/** When a resolved song stops being usable: our TTL, or 30 min before YouTube's own `expire`. */
+function validUntil(info: VideoInfo): number {
+  let until = info.fetchedAt + INFO_TTL;
+  try {
+    const exp = Number(new URL(info.formats[0]?.url || "", "https://x").searchParams.get("expire"));
+    if (exp) until = Math.min(until, exp * 1000 - 30 * 60 * 1000);
+  } catch {
+    /* no expire param */
+  }
+  return until;
+}
+
+// Resolved songs survive app restarts, so replaying a recent song starts without a lookup.
+const infoCache = new Map<string, VideoInfo>(
+  Object.entries(lsGet<Record<string, VideoInfo>>(CACHE_KEY, {})).filter(([, v]) => v?.formats?.length && validUntil(v) > Date.now()),
+);
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+function saveCache() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const entries = [...infoCache.entries()]
+      .filter(([, v]) => validUntil(v) > Date.now())
+      .sort((a, b) => b[1].fetchedAt - a[1].fetchedAt)
+      .slice(0, CACHE_MAX)
+      .map(([k, v]) => [k, { ...v, related: v.related.slice(0, 10) }]);
+    lsSet(CACHE_KEY, Object.fromEntries(entries));
+  }, 1000);
+}
+
+// Concurrent lookups of the same song share one request (e.g. touch-start warm-up + the tap itself).
+const inflight = new Map<string, Promise<VideoInfo>>();
+
+/** Starts resolving a song's stream ahead of time (e.g. as a finger touches it). Cheap and safe to call often. */
+export function warm(id: string, opts: { check?: boolean } = { check: true }) {
+  if (!navigator.onLine || verifying.has(id)) return;
+  if (!opts.check) {
+    // Touch-start: just the lookup, so the tap path never waits on an audio check.
+    if (!infoCache.has(id) && !inflight.has(id)) getVideoInfo(id).catch(() => {});
+    return;
+  }
+  const c = infoCache.get(id);
+  const f = c && pickFormat(c.formats, lib.settings.streamQuality);
+  if (f && verified.has(f.url)) return;
+  const p = resolveVerified(id, lib.settings.streamQuality)
+    .then(() => undefined, () => undefined)
+    .finally(() => verifying.delete(id));
+  verifying.set(id, p);
+}
+
+/** If a background check for this song is running, waits for it (max `ms`) so a tap uses the checked link. */
+export async function whenChecked(id: string, ms = 4000) {
+  const p = verifying.get(id);
+  if (p) await Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
+}
+
+const verified = new Set<string>();
+const verifying = new Map<string, Promise<void>>();
+
+/** Fetches the first KB of a stream URL: proves this server can actually serve this song, and opens the connection early. */
+async function probeAudio(url: string): Promise<boolean> {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 6000);
+  try {
+    const res = await fetch(`${url}${url.includes("?") ? "&" : "?"}range=0-1023`, { signal: ctrl.signal });
+    if (!res.ok) return false;
+    return (await res.arrayBuffer()).byteLength > 0;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/**
+ * Resolves a stream and checks it really plays from this server. Some instances
+ * can't serve particular songs (the audio request fails even though the lookup
+ * worked); finding that out ahead of time avoids a ~2s error + retry on tap.
+ * Used for background preparation only, never on the tap path.
+ */
+export async function resolveVerified(id: string, q: Quality) {
+  let r = await resolveStream(id, q);
+  if (verified.has(r.format.url)) return r;
+  if (await probeAudio(r.format.url)) {
+    verified.add(r.format.url);
+    record(r.info.origin, "audio", true);
+    return r;
+  }
+  record(r.info.origin, "audio", false, { error: `Can't serve ${id}` });
+  forgetVideoInfo(id);
+  r = await resolveStream(id, q, { fresh: true, exclude: [r.info.origin] });
+  if (await probeAudio(r.format.url)) verified.add(r.format.url);
+  return r;
+}
 
 /** Rewrites a format URL so it goes through the instance's proxy (googlevideo blocks browsers). */
 function proxied(url: string, origin: string): string {
@@ -82,8 +179,27 @@ function proxied(url: string, origin: string): string {
 
 export async function getVideoInfo(id: string, opts: { signal?: AbortSignal; fresh?: boolean; exclude?: string[] } = {}): Promise<VideoInfo> {
   const cached = infoCache.get(id);
-  if (!opts.fresh && cached && Date.now() - cached.fetchedAt < INFO_TTL) return cached;
+  if (!opts.fresh && cached && validUntil(cached) > Date.now()) return cached;
+  if (opts.fresh) return fetchVideoInfo(id, opts);
 
+  let shared = inflight.get(id);
+  if (!shared) {
+    shared = fetchVideoInfo(id, { exclude: opts.exclude }).finally(() => inflight.delete(id));
+    inflight.set(id, shared);
+  }
+  if (!opts.signal) return shared;
+  // A caller that can cancel stops waiting, without cancelling the shared request for others.
+  const signal = opts.signal;
+  return Promise.race([
+    shared,
+    new Promise<never>((_, reject) => {
+      if (signal.aborted) reject(signal.reason);
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    }),
+  ]);
+}
+
+async function fetchVideoInfo(id: string, opts: { signal?: AbortSignal; exclude?: string[] }): Promise<VideoInfo> {
   const fields = "title,author,authorId,lengthSeconds,adaptiveFormats,recommendedVideos";
   const { data, origin } = await apiFetch<{
     title: string;
@@ -125,11 +241,13 @@ export async function getVideoInfo(id: string, opts: { signal?: AbortSignal; fre
     track: { id, title: data.title, author: data.author, authorId: data.authorId, duration: data.lengthSeconds },
   };
   infoCache.set(id, info);
+  saveCache();
   return info;
 }
 
 export function forgetVideoInfo(id: string) {
   infoCache.delete(id);
+  saveCache();
 }
 
 let opusSupport: boolean | null = null;

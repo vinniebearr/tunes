@@ -16,7 +16,7 @@ import { createStore, produce } from "solid-js/store";
 import { batch as solidBatch } from "solid-js";
 import { addRecent, lib } from "./library";
 import { getAudio, saved } from "./storage";
-import { forgetVideoInfo, radio, resolveStream } from "./yt";
+import { forgetVideoInfo, radio, resolveStream, resolveVerified, whenChecked } from "./yt";
 import type { Track } from "./types";
 import { cleanAuthor, cleanTitle, lsGet, lsSet, moveItem, shuffleArray, thumb } from "./util";
 import { toast } from "./toast";
@@ -77,6 +77,7 @@ function unlock() {
 let loadedId: string | null = null;
 let loadToken = 0;
 let streamRetried = false;
+let startedAt = 0; // when the current song was requested, to log time-to-sound
 const lastOrigin: Record<string, string> = {};
 
 interface Prepared {
@@ -116,6 +117,7 @@ async function load(index: number, opts: { autoplay?: boolean; startAt?: number 
   if (!track) return;
   const token = ++loadToken;
   const started = performance.now();
+  startedAt = started;
   setPlayer({ index, loading: true, time: opts.startAt || 0, duration: track.duration || 0 });
   setMediaSession(track);
   persist();
@@ -143,6 +145,8 @@ async function load(index: number, opts: { autoplay?: boolean; startAt?: number 
       setPlayer("loading", false);
       return skipToPlayable(index, opts.autoplay);
     } else {
+      await whenChecked(track.id);
+      if (token !== loadToken) return;
       const { format, info } = await resolveStream(track.id, lib.settings.streamQuality);
       if (token !== loadToken) return;
       lastOrigin[track.id] = info.origin;
@@ -213,7 +217,7 @@ async function prepare(t: Track) {
     if (blob) {
       prepared.set(t.id, { src: blobUrl(t.id, blob), source: "local", at: Date.now() });
     } else if (navigator.onLine) {
-      const { format, info } = await resolveStream(t.id, lib.settings.streamQuality);
+      const { format, info } = await resolveVerified(t.id, lib.settings.streamQuality);
       prepared.set(t.id, { src: format.url, source: "stream", at: Date.now(), origin: info.origin });
     }
   } catch {
@@ -278,6 +282,7 @@ function startPrepared(i: number): boolean {
   const p = t ? prepared.get(t.id) : undefined;
   if (!t || !isFresh(p)) return false;
   ++loadToken;
+  startedAt = performance.now();
   loadedId = t.id;
   streamRetried = false;
   if (p.origin) lastOrigin[t.id] = p.origin;
@@ -307,6 +312,10 @@ audio.addEventListener("playing", () => {
   if (audio.src === SILENCE) return;
   const t = current();
   if (t) addRecent(t);
+  if (startedAt) {
+    log(`sound after ${Math.round(performance.now() - startedAt)}ms (${player.source})`);
+    startedAt = 0;
+  }
   if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
   // iOS can ignore handlers registered before playback started (and then shows ±10s buttons).
   registerMediaHandlers();

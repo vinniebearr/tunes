@@ -1,7 +1,8 @@
 import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 import { lib } from "../lib/library";
 import { playTrack } from "../lib/player";
-import { search, suggestions } from "../lib/yt";
+import { search, suggestions, warm } from "../lib/yt";
+import { saved } from "../lib/storage";
 import { online } from "../lib/online";
 import type { Track } from "../lib/types";
 import { debounce, lsGet, lsSet } from "../lib/util";
@@ -55,6 +56,8 @@ export function Search() {
       const r = await search(q, p, ctrl.signal);
       const known = new Set(results().map((t) => t.id));
       setResults(more ? [...results(), ...r.filter((t) => !known.has(t.id))] : r);
+      // Look up the top results right away (a few KB each) so tapping one starts almost instantly.
+      if (!more) r.filter((t) => !saved[t.id]).slice(0, 3).forEach((t) => warm(t.id));
       setPage(p);
     } catch (e) {
       if ((e as DOMException).name !== "AbortError") setError(e instanceof Error ? e.message : String(e));
