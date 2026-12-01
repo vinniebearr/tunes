@@ -6,6 +6,7 @@ import { requestPersistence, storageBackend, storageEstimate, totalSaved } from 
 import { cloud, isSignedIn, setCloudConfig, signIn, signOut, signUp, syncNow } from "../lib/cloud";
 import { exportBackup, importBackup } from "../lib/backup";
 import { toast } from "../lib/toast";
+import { clearLog, logEntries } from "../lib/log";
 import { formatBytes } from "../lib/util";
 import { LIKED_ID, type Quality } from "../lib/types";
 import { openSheet } from "../ui/nav";
@@ -34,6 +35,7 @@ export function Settings() {
       <Account />
       <Backup />
       <Instances />
+      <Diagnostics />
       <About />
     </div>
   );
@@ -292,6 +294,29 @@ function Instances() {
       <button class="cell link-cell" onClick={testAll}>Test all servers</button>
       <button class="cell link-cell" onClick={async () => toast((await discoverInstances(true)) ? "Found new instances" : "No new instances found")}>Find more instances</button>
       <button class="cell link-cell" onClick={() => { resetHealth(); setTesting({}); toast("Server status reset"); }}>Reset server status</button>
+    </section>
+  );
+}
+
+function Diagnostics() {
+  const [open, setOpen] = createSignal(false);
+  return (
+    <section class="group">
+      <h3>Diagnostics</h3>
+      <p class="group-note">A log of recent playback events ([bg] = app was in the background or locked). Copy it if something goes wrong.</p>
+      <button class="cell link-cell" onClick={() => setOpen(!open())}>{open() ? "Hide playback log" : `Show playback log (${logEntries().length})`}</button>
+      <Show when={open()}>
+        <pre class="log">{[...logEntries()].reverse().join("\n") || "Nothing logged yet."}</pre>
+        <button class="cell link-cell" onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(logEntries().join("\n"));
+            toast("Log copied");
+          } catch {
+            toast("Couldn't copy — select the text instead");
+          }
+        }}>Copy log</button>
+        <button class="cell danger" onClick={clearLog}>Clear log</button>
+      </Show>
     </section>
   );
 }

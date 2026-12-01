@@ -5,3 +5,5 @@ dev-dist/
 .env.*
 .claude/settings.local.json
 *.log
+# Personal notes (keys, issue lists) stay local
+*.txt

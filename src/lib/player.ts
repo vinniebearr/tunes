@@ -4,15 +4,23 @@
  *
  * Every track is looked up in local storage first; only songs that aren't
  * saved are streamed, at the (low by default) streaming quality.
+ *
+ * Songs next to the current one (next + previous) are prepared ahead of time:
+ * saved songs get an object URL, others a resolved stream URL. Switching to a
+ * prepared song is fully synchronous — set src, call play() — with no storage
+ * or network wait. That matters on iPhone: with the screen locked, iOS may
+ * suspend storage reads, so any async gap between one song ending and the next
+ * starting leaves the lock screen showing the next song while nothing plays.
  */
 import { createStore, produce } from "solid-js/store";
 import { batch as solidBatch } from "solid-js";
 import { addRecent, lib } from "./library";
 import { getAudio, saved } from "./storage";
-import { forgetVideoInfo, getVideoInfo, radio, resolveStream } from "./yt";
+import { forgetVideoInfo, radio, resolveStream } from "./yt";
 import type { Track } from "./types";
 import { cleanAuthor, cleanTitle, lsGet, lsSet, moveItem, shuffleArray, thumb } from "./util";
 import { toast } from "./toast";
+import { log } from "./log";
 
 export type Repeat = "off" | "all" | "one";
 
@@ -67,9 +75,19 @@ function unlock() {
 }
 
 let loadedId: string | null = null;
-let objectUrl: string | null = null;
 let loadToken = 0;
 let streamRetried = false;
+const lastOrigin: Record<string, string> = {};
+
+interface Prepared {
+  src: string;
+  source: "local" | "stream";
+  at: number;
+  origin?: string;
+}
+const prepared = new Map<string, Prepared>();
+const blobUrls = new Map<string, string>();
+const STREAM_TTL = 2 * 3600 * 1000;
 
 function persist() {
   lsSet(QUEUE_KEY, {
@@ -79,27 +97,47 @@ function persist() {
     shuffle: player.shuffle,
     repeat: player.repeat,
   });
+  schedulePrepare();
 }
 
-/* ---------- loading ---------- */
+function blobUrl(id: string, blob: Blob): string {
+  let url = blobUrls.get(id);
+  if (!url) {
+    url = URL.createObjectURL(blob);
+    blobUrls.set(id, url);
+  }
+  return url;
+}
+
+/* ---------- loading (async path: first song, or anything not prepared) ---------- */
 
 async function load(index: number, opts: { autoplay?: boolean; startAt?: number } = {}): Promise<void> {
   const track = player.queue[index];
   if (!track) return;
   const token = ++loadToken;
+  const started = performance.now();
   setPlayer({ index, loading: true, time: opts.startAt || 0, duration: track.duration || 0 });
   setMediaSession(track);
   persist();
 
-  let src: string | null = null;
+  let src: string;
   let source: "local" | "stream" = "local";
   try {
-    const blob = await getAudio(track.id);
+    let blob: Blob | null;
+    try {
+      blob = await getAudio(track.id);
+    } catch (e) {
+      // Saved, but the file couldn't be read right now. Never fall back to streaming a saved song.
+      if (token !== loadToken) return;
+      log(`read failed ${track.id}: ${e instanceof Error ? e.message : e}`);
+      setPlayer("loading", false);
+      toast("Couldn't read this saved song, skipping");
+      if (opts.autoplay !== false) next(true);
+      return;
+    }
     if (token !== loadToken) return;
     if (blob) {
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-      objectUrl = URL.createObjectURL(blob);
-      src = objectUrl;
+      src = blobUrl(track.id, blob);
     } else if (!navigator.onLine) {
       toast(`“${cleanTitle(track.title)}” isn't downloaded`);
       setPlayer("loading", false);
@@ -113,6 +151,7 @@ async function load(index: number, opts: { autoplay?: boolean; startAt?: number 
     }
   } catch (e) {
     if (token !== loadToken) return;
+    log(`load failed ${track.id}: ${e instanceof Error ? e.message : e}`);
     setPlayer("loading", false);
     toast(e instanceof Error ? e.message : "Couldn't play this song");
     return;
@@ -121,19 +160,23 @@ async function load(index: number, opts: { autoplay?: boolean; startAt?: number 
   loadedId = track.id;
   streamRetried = false;
   setPlayer("source", source);
+  log(`load ${source} ${track.id} (${Math.round(performance.now() - started)}ms)`);
   audio.src = src;
   if (opts.startAt) {
-    const seek = () => {
+    const seekTo = () => {
       audio.currentTime = opts.startAt!;
-      audio.removeEventListener("loadedmetadata", seek);
+      audio.removeEventListener("loadedmetadata", seekTo);
     };
-    audio.addEventListener("loadedmetadata", seek);
+    audio.addEventListener("loadedmetadata", seekTo);
   }
   if (opts.autoplay !== false) {
     try {
       await audio.play();
     } catch (e) {
-      if (token === loadToken && (e as DOMException).name !== "AbortError") setPlayer({ loading: false, playing: false });
+      if (token === loadToken && (e as DOMException).name !== "AbortError") {
+        log(`play() rejected: ${(e as Error).name}`);
+        setPlayer({ loading: false, playing: false });
+      }
     }
   } else {
     setPlayer("loading", false);
@@ -148,22 +191,136 @@ function skipToPlayable(from: number, autoplay?: boolean): Promise<void> | void 
   setPlayer("playing", false);
 }
 
-function prefetchNext() {
-  const next = player.queue[player.index + 1];
-  if (next && !saved[next.id] && navigator.onLine) getVideoInfo(next.id).catch(() => {});
+/* ---------- preparing neighbours (sync path) ---------- */
+
+/** Where "next" goes, following repeat-all and (when offline) only saved songs. Radio not included. */
+function nextTarget(): number | null {
+  const { index, queue, repeat } = player;
+  const ok = (i: number) => navigator.onLine || !!saved[queue[i].id];
+  for (let i = index + 1; i < queue.length; i++) if (ok(i)) return i;
+  if (repeat === "all") for (let i = 0; i < queue.length; i++) if (ok(i)) return i;
+  return null;
+}
+
+function isFresh(p: Prepared | undefined): p is Prepared {
+  return !!p && (p.source === "local" || (navigator.onLine && Date.now() - p.at < STREAM_TTL));
+}
+
+async function prepare(t: Track) {
+  if (isFresh(prepared.get(t.id))) return;
+  try {
+    const blob = saved[t.id] ? await getAudio(t.id) : null;
+    if (blob) {
+      prepared.set(t.id, { src: blobUrl(t.id, blob), source: "local", at: Date.now() });
+    } else if (navigator.onLine) {
+      const { format, info } = await resolveStream(t.id, lib.settings.streamQuality);
+      prepared.set(t.id, { src: format.url, source: "stream", at: Date.now(), origin: info.origin });
+    }
+  } catch {
+    /* it will be loaded the normal way */
+  }
+}
+
+let prepTimer: ReturnType<typeof setTimeout> | undefined;
+function schedulePrepare() {
+  clearTimeout(prepTimer);
+  prepTimer = setTimeout(prepareNeighbours, 250);
+}
+
+const AHEAD_LOCAL = 25; // saved songs: object URLs are cheap, and while locked we may not get another chance
+const AHEAD_STREAM = 2; // stream URLs expire, so only the next couple
+
+/** Upcoming queue positions in play order (wrapping for repeat-all), skipping unsaved songs when offline. */
+function upcoming(): number[] {
+  const { index, queue, repeat } = player;
+  const out: number[] = [];
+  const order = [...Array(queue.length).keys()].slice(index + 1);
+  if (repeat === "all") order.push(...[...Array(index).keys()]);
+  let streams = 0;
+  for (const i of order) {
+    const local = !!saved[queue[i].id];
+    if (!local && (!navigator.onLine || streams >= AHEAD_STREAM)) continue;
+    if (!local) streams++;
+    out.push(i);
+    if (out.length >= AHEAD_LOCAL + AHEAD_STREAM) break;
+  }
+  return out;
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | void> {
+  return Promise.race([p, new Promise<void>((r) => setTimeout(r, ms))]);
+}
+
+async function prepareNeighbours() {
+  const { queue, index } = player;
+  const keep = new Set<string>();
+  const cur = queue[index];
+  if (cur) keep.add(cur.id);
+  const targets = [...upcoming(), index > 0 ? index - 1 : -1]
+    .filter((i) => i >= 0 && i !== index && !!queue[i])
+    .map((i) => queue[i]);
+  targets.forEach((t) => keep.add(t.id));
+  // Release URLs that are no longer next to the current song.
+  for (const id of [...prepared.keys()]) if (!keep.has(id)) prepared.delete(id);
+  for (const [id, url] of blobUrls) {
+    if (!keep.has(id)) {
+      URL.revokeObjectURL(url);
+      blobUrls.delete(id);
+    }
+  }
+  // In parallel, each with a timeout, so one stuck read can't hold up the rest.
+  await Promise.all(targets.map((t) => withTimeout(prepare(t), 8000)));
+}
+
+/** Starts a prepared song synchronously (no awaits before play()). Returns false if not prepared. */
+function startPrepared(i: number): boolean {
+  const t = player.queue[i];
+  const p = t ? prepared.get(t.id) : undefined;
+  if (!t || !isFresh(p)) return false;
+  ++loadToken;
+  loadedId = t.id;
+  streamRetried = false;
+  if (p.origin) lastOrigin[t.id] = p.origin;
+  audio.src = p.src;
+  const playing = audio.play();
+  setPlayer({ index: i, loading: true, time: 0, duration: t.duration || 0, source: p.source });
+  setMediaSession(t);
+  persist();
+  log(`start prepared ${p.source} ${t.id}`);
+  playing.catch((e: DOMException) => {
+    if (e.name === "AbortError") return;
+    log(`play() rejected: ${e.name}`);
+    setPlayer({ loading: false, playing: false });
+  });
+  return true;
+}
+
+/** Instant if prepared, otherwise the normal async load. */
+function go(i: number) {
+  if (!startPrepared(i)) return load(i);
 }
 
 /* ---------- audio element events ---------- */
 
 audio.addEventListener("playing", () => {
   setPlayer({ playing: true, loading: false });
+  if (audio.src === SILENCE) return;
   const t = current();
-  if (t && audio.src !== SILENCE) addRecent(t);
-  prefetchNext();
+  if (t) addRecent(t);
+  if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
+  // iOS can ignore handlers registered before playback started (and then shows ±10s buttons).
+  registerMediaHandlers();
   updatePosition();
+  schedulePrepare();
+  // On the last song, fetch radio now (while awake) so the next song is ready in time.
+  const { index, queue, repeat } = player;
+  if (t && index === queue.length - 1 && repeat === "off" && lib.settings.autoplayRadio && navigator.onLine && !player.radioLoading) {
+    appendRadio(t);
+  }
 });
 audio.addEventListener("pause", () => {
   setPlayer("playing", false);
+  if ("mediaSession" in navigator && audio.src !== SILENCE) navigator.mediaSession.playbackState = "paused";
   persist();
 });
 audio.addEventListener("waiting", () => setPlayer("loading", true));
@@ -184,18 +341,24 @@ audio.addEventListener("timeupdate", () => {
 });
 audio.addEventListener("ended", () => {
   if (audio.src === SILENCE) return;
+  log("ended");
+  // Starts the next song synchronously when it's prepared (see top of file).
   next(true);
 });
 audio.addEventListener("error", async () => {
   if (!loadedId || audio.src === SILENCE || !audio.src) return;
   const id = loadedId;
+  log(`audio error ${id} (${player.source}): ${audio.error?.code ?? "?"} ${audio.error?.message ?? ""}`);
+  prepared.delete(id);
   if (player.source === "stream" && !streamRetried && navigator.onLine) {
     // Expired or blocked stream URL: resolve again on another instance.
     streamRetried = true;
-    const failed = forgetAndGetOrigin(id);
+    forgetVideoInfo(id);
+    const failed = lastOrigin[id];
     try {
-      const { format } = await resolveStream(id, lib.settings.streamQuality, { fresh: true, exclude: failed ? [failed] : [] });
+      const { format, info } = await resolveStream(id, lib.settings.streamQuality, { fresh: true, exclude: failed ? [failed] : [] });
       if (loadedId !== id) return;
+      lastOrigin[id] = info.origin;
       const at = audio.currentTime;
       audio.src = format.url;
       audio.currentTime = at;
@@ -209,12 +372,6 @@ audio.addEventListener("error", async () => {
   setPlayer({ loading: false });
   next(true);
 });
-
-const lastOrigin: Record<string, string> = {};
-function forgetAndGetOrigin(id: string) {
-  forgetVideoInfo(id);
-  return lastOrigin[id];
-}
 
 /* ---------- controls ---------- */
 
@@ -232,21 +389,21 @@ export function playList(tracks: Track[], start = 0, opts: { shuffle?: boolean }
     index = 0;
   }
   setPlayer({ queue, index, original, shuffle });
-  load(index);
+  go(index);
 }
 
 /** Plays one song (e.g. from search) and fills the queue with its radio. */
 export function playTrack(track: Track) {
   unlock();
   setPlayer({ queue: [track], index: 0, original: null });
-  load(0);
+  go(0);
   if (lib.settings.autoplayRadio && navigator.onLine) appendRadio(track, true);
 }
 
 export async function startRadio(track: Track) {
   unlock();
   setPlayer({ queue: [track], index: 0, original: null, shuffle: false });
-  load(0);
+  go(0);
   await appendRadio(track, true);
 }
 
@@ -264,9 +421,8 @@ async function appendRadio(seed: Track, replaceUpcoming = false): Promise<boolea
       }),
     );
     persist();
-    prefetchNext();
     return true;
-  } catch (e) {
+  } catch {
     toast("Couldn't load radio");
     return false;
   } finally {
@@ -284,25 +440,17 @@ export function toggle() {
 }
 
 export async function next(auto = false) {
-  const { index, queue, repeat } = player;
-  if (auto && repeat === "one") {
+  if (auto && player.repeat === "one") {
     audio.currentTime = 0;
     audio.play().catch(() => {});
     return;
   }
-  let target = index + 1;
-  if (!navigator.onLine) {
-    while (target < queue.length && !saved[queue[target].id]) target++;
-  }
-  if (target < queue.length) return load(target);
-  if (repeat === "all" && queue.length) {
-    let first = 0;
-    if (!navigator.onLine) while (first < queue.length && !saved[queue[first].id]) first++;
-    if (first < queue.length) return load(first);
-  }
+  const target = nextTarget();
+  if (target !== null) return go(target);
   const t = current();
+  const index = player.index;
   if (lib.settings.autoplayRadio && navigator.onLine && t) {
-    if (await appendRadio(t)) return load(index + 1);
+    if (await appendRadio(t)) return go(index + 1);
   }
   audio.pause();
   setPlayer({ playing: false });
@@ -311,14 +459,15 @@ export async function next(auto = false) {
 export function prev() {
   if (audio.currentTime > 3 || player.index === 0) {
     audio.currentTime = 0;
+    updatePosition();
     return;
   }
-  load(player.index - 1);
+  go(player.index - 1);
 }
 
 export function playAt(i: number) {
   unlock();
-  load(i);
+  go(i);
 }
 
 export function seek(t: number) {
@@ -429,25 +578,29 @@ function updatePosition() {
   }
 }
 
+function registerMediaHandlers() {
+  if (!("mediaSession" in navigator)) return;
+  const ms = navigator.mediaSession;
+  const set = (a: MediaSessionAction, h: MediaSessionActionHandler | null) => {
+    try {
+      ms.setActionHandler(a, h);
+    } catch {
+      /* unsupported action */
+    }
+  };
+  set("play", () => toggle());
+  set("pause", () => audio.pause());
+  set("previoustrack", () => prev());
+  set("nexttrack", () => next());
+  set("seekto", (d) => d.seekTime != null && seek(d.seekTime));
+  // With seekforward/seekbackward cleared, iOS shows previous/next track buttons instead of ±10s.
+  set("seekforward", null);
+  set("seekbackward", null);
+}
+
 export function initPlayer() {
-  if ("mediaSession" in navigator) {
-    const ms = navigator.mediaSession;
-    const set = (a: MediaSessionAction, h: MediaSessionActionHandler | null) => {
-      try {
-        ms.setActionHandler(a, h);
-      } catch {
-        /* unsupported action */
-      }
-    };
-    set("play", () => toggle());
-    set("pause", () => audio.pause());
-    set("previoustrack", () => prev());
-    set("nexttrack", () => next());
-    set("seekto", (d) => d.seekTime != null && seek(d.seekTime));
-    // Leaving seekforward/seekbackward unset makes iOS show skip buttons instead of ±10s.
-    set("seekforward", null);
-    set("seekbackward", null);
-  }
+  registerMediaHandlers();
+  document.addEventListener("visibilitychange", () => log(`app ${document.visibilityState}`));
   const t = current();
   if (t) setMediaSession(t);
   window.addEventListener("pagehide", persist);

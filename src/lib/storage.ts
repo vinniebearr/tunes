@@ -147,23 +147,38 @@ export async function putAudio(id: string, blob: Blob, meta: { mime: string; ita
   persistIndex();
 }
 
+/**
+ * Reads a saved song. Returns null only if it isn't saved or its file is truly
+ * gone (then the index entry is dropped and the downloader fetches it again).
+ * A transient read error is retried and then thrown, never turned into "not
+ * saved", so a downloaded song is never silently streamed instead.
+ */
 export async function getAudio(id: string): Promise<Blob | null> {
   const info = saved[id];
   if (!info) return null;
-  try {
-    if (info.store === "opfs") {
-      const dir = await audioDir();
-      const file = await (await dir.getFileHandle(id)).getFile();
-      return file.size ? new Blob([file], { type: info.mime }) : null;
-    }
-    const blob = await tx<Blob | undefined>("audio", "readonly", (s) => s.get(id));
-    return blob ? new Blob([blob], { type: info.mime }) : null;
-  } catch (e) {
-    console.warn("Saved audio missing, dropping index entry", id, e);
+  const gone = () => {
+    console.warn("Saved audio missing, dropping index entry", id);
     setSaved(id, undefined!);
     persistIndex();
     return null;
+  };
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      if (info.store === "opfs") {
+        const dir = await audioDir();
+        const file = await (await dir.getFileHandle(id)).getFile();
+        return file.size ? new Blob([file], { type: info.mime }) : gone();
+      }
+      const blob = await tx<Blob | undefined>("audio", "readonly", (s) => s.get(id));
+      return blob ? new Blob([blob], { type: info.mime }) : gone();
+    } catch (e) {
+      if ((e as DOMException)?.name === "NotFoundError") return gone();
+      lastError = e;
+      await new Promise((r) => setTimeout(r, 150 * (attempt + 1)));
+    }
   }
+  throw lastError instanceof Error ? lastError : new Error("Couldn't read the saved song");
 }
 
 export async function deleteAudio(id: string) {
