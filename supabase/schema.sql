@@ -7,6 +7,11 @@ create table if not exists public.user_data (
   updated_at timestamptz not null default now()
 );
 
+-- Expose the table to the Data API for signed-in users only (needed when the project
+-- was created without "Grant API access to new tables automatically").
+revoke all on public.user_data from anon;
+grant select, insert, update, delete on public.user_data to authenticated;
+
 -- Row-level security: every user can only ever see and change their own row.
 alter table public.user_data enable row level security;
 
