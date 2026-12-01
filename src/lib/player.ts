@@ -80,6 +80,19 @@ let streamRetried = false;
 let startedAt = 0; // when the current song was requested, to log time-to-sound
 const lastOrigin: Record<string, string> = {};
 
+/*
+ * Interruptions (a call, another app's video, Bluetooth disconnecting) pause
+ * the audio element from outside the app. On iOS, a plain play() afterwards
+ * can be "accepted" yet stay silent until the element seeks, which is why
+ * dragging the scrubber used to be the only way back. So pauses we didn't ask
+ * for are remembered, and resuming re-seeks and then verifies time is moving.
+ */
+let interrupted = false;
+let ourPauseUntil = 0; // pause events before this time were caused by us (user pause, src switch)
+function expectPause(ms = 600) {
+  ourPauseUntil = performance.now() + ms;
+}
+
 interface Prepared {
   src: string;
   source: "local" | "stream";
@@ -165,6 +178,8 @@ async function load(index: number, opts: { autoplay?: boolean; startAt?: number 
   streamRetried = false;
   setPlayer("source", source);
   log(`load ${source} ${track.id} (${Math.round(performance.now() - started)}ms)`);
+  expectPause();
+  interrupted = false;
   audio.src = src;
   if (opts.startAt) {
     const seekTo = () => {
@@ -286,6 +301,8 @@ function startPrepared(i: number): boolean {
   loadedId = t.id;
   streamRetried = false;
   if (p.origin) lastOrigin[t.id] = p.origin;
+  expectPause();
+  interrupted = false;
   audio.src = p.src;
   const playing = audio.play();
   setPlayer({ index: i, loading: true, time: 0, duration: t.duration || 0, source: p.source });
@@ -328,6 +345,10 @@ audio.addEventListener("playing", () => {
   }
 });
 audio.addEventListener("pause", () => {
+  if (audio.src !== SILENCE && !audio.ended && performance.now() > ourPauseUntil) {
+    interrupted = true;
+    log(`interrupted at ${audio.currentTime.toFixed(1)}s (paused by the system)`);
+  }
   setPlayer("playing", false);
   if ("mediaSession" in navigator && audio.src !== SILENCE) navigator.mediaSession.playbackState = "paused";
   persist();
@@ -440,12 +461,69 @@ async function appendRadio(seed: Track, replaceUpcoming = false): Promise<boolea
 }
 
 export function toggle() {
+  if (audio.paused || !player.playing) return play();
+  pause();
+}
+
+export function pause() {
+  expectPause();
+  audio.pause();
+}
+
+/** Play/resume. Always plays (never toggles), so lock-screen Play can't turn into Pause. */
+export function play() {
   unlock();
   const t = current();
   if (!t) return;
-  if (loadedId !== t.id) return load(player.index, { startAt: player.time });
-  if (audio.paused) audio.play().catch(() => {});
-  else audio.pause();
+  if (loadedId !== t.id || !audio.src || audio.src === SILENCE) return load(player.index, { startAt: player.time });
+  return resume();
+}
+
+async function resume() {
+  const at = audio.currentTime;
+  const wasInterrupted = interrupted;
+  interrupted = false;
+  log(`resume at ${at.toFixed(1)}s${wasInterrupted ? " after interruption" : ""}`);
+  // The same thing dragging the scrubber does: a seek wakes WebKit's media pipeline.
+  if (wasInterrupted && isFinite(at)) audio.currentTime = at;
+  try {
+    await audio.play();
+  } catch (e) {
+    log(`resume play() rejected: ${(e as Error).name}, reloading`);
+    return reloadAt(at);
+  }
+  watchResume(at, loadToken);
+}
+
+/** After resuming, make sure time actually moves; if not, nudge, then reload at the same spot. */
+function watchResume(from: number, token: number) {
+  const stuck = () =>
+    token === loadToken && !audio.paused && audio.readyState >= 3 /* has data */ && audio.currentTime - from < 0.25;
+  setTimeout(() => {
+    if (!stuck()) return;
+    log("silent after resume, re-seeking");
+    audio.currentTime = audio.currentTime;
+    setTimeout(() => {
+      if (!stuck()) return;
+      log("still silent, reloading the song at the same spot");
+      reloadAt(from);
+    }, 1500);
+  }, 1500);
+}
+
+/** Rebuilds the source from scratch (fresh object URL / stream URL) and continues at `at`. */
+function reloadAt(at: number) {
+  const t = current();
+  if (!t) return;
+  prepared.delete(t.id);
+  const url = blobUrls.get(t.id);
+  if (url) {
+    URL.revokeObjectURL(url);
+    blobUrls.delete(t.id);
+  }
+  if (player.source === "stream") forgetVideoInfo(t.id);
+  loadedId = null;
+  return load(player.index, { startAt: at });
 }
 
 export async function next(auto = false) {
@@ -461,7 +539,7 @@ export async function next(auto = false) {
   if (lib.settings.autoplayRadio && navigator.onLine && t) {
     if (await appendRadio(t)) return go(index + 1);
   }
-  audio.pause();
+  pause();
   setPlayer({ playing: false });
 }
 
@@ -597,8 +675,8 @@ function registerMediaHandlers() {
       /* unsupported action */
     }
   };
-  set("play", () => toggle());
-  set("pause", () => audio.pause());
+  set("play", () => play());
+  set("pause", () => pause());
   set("previoustrack", () => prev());
   set("nexttrack", () => next());
   set("seekto", (d) => d.seekTime != null && seek(d.seekTime));
