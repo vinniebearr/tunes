@@ -49,15 +49,23 @@ function inPoly(x, y, pts) {
   }
   return inside;
 }
-// Music note in unit space (0..1)
-function inNote(x, y) {
-  const a = -0.35, cx = 0.43, cy = 0.68;
+// Two beamed eighth notes in unit space (0..1).
+function inEllipse(x, y, cx, cy, rx, ry, a) {
   const dx = x - cx, dy = y - cy;
-  const rx = dx * Math.cos(a) - dy * Math.sin(a);
-  const ry = dx * Math.sin(a) + dy * Math.cos(a);
-  if ((rx * rx) / (0.135 * 0.135) + (ry * ry) / (0.1 * 0.1) <= 1) return true;
-  if (x >= 0.51 && x <= 0.565 && y >= 0.22 && y <= 0.67) return true;
-  return inPoly(x, y, [[0.51, 0.22], [0.565, 0.22], [0.75, 0.33], [0.75, 0.45], [0.565, 0.34]]);
+  const u = dx * Math.cos(a) + dy * Math.sin(a);
+  const v = -dx * Math.sin(a) + dy * Math.cos(a);
+  return (u * u) / (rx * rx) + (v * v) / (ry * ry) <= 1;
+}
+const TILT = -0.42; // note heads lean like handwritten notation
+function inNote(x, y) {
+  // heads
+  if (inEllipse(x, y, 0.315, 0.685, 0.105, 0.078, TILT)) return true;
+  if (inEllipse(x, y, 0.625, 0.625, 0.105, 0.078, TILT)) return true;
+  // stems (on the right side of each head)
+  if (x >= 0.362 && x <= 0.412 && y >= 0.30 && y <= 0.68) return true;
+  if (x >= 0.672 && x <= 0.722 && y >= 0.235 && y <= 0.62) return true;
+  // slanted beam joining the stem tops
+  return inPoly(x, y, [[0.362, 0.27], [0.722, 0.195], [0.722, 0.295], [0.362, 0.37]]);
 }
 
 function render(size, { noteScale = 1, rounded = false }) {
@@ -74,11 +82,16 @@ function render(size, { noteScale = 1, rounded = false }) {
             const rr = 0.22, qx = Math.max(Math.abs(x - 0.5) - (0.5 - rr), 0), qy = Math.max(Math.abs(y - 0.5) - (0.5 - rr), 0);
             if (qx * qx + qy * qy > rr * rr) continue;
           }
-          // diagonal gradient: pink -> violet
-          const t = (x + y) / 2;
-          let cr = 255 * (1 - t) + 120 * t, cg = 45 * (1 - t) + 50 * t, cb = 85 * (1 - t) + 230 * t;
+          // black background with a barely-there lift at the top
+          const lift = Math.max(0, 1 - y * 1.6) * 22;
+          let cr = 8 + lift, cg = 8 + lift, cb = 10 + lift;
           const nx = (x - 0.5) / noteScale + 0.5, ny = (y - 0.5) / noteScale + 0.5;
-          if (inNote(nx, ny)) { cr = 255; cg = 255; cb = 255; }
+          if (inNote(nx, ny)) {
+            // soft white note: bright at the top, a touch grey at the bottom
+            const t = Math.min(1, Math.max(0, (ny - 0.2) / 0.55));
+            const c = 255 - t * 34;
+            cr = c; cg = c; cb = c + Math.min(255 - c, 3);
+          }
           r += cr; g += cg; b += cb; a += 255;
         }
       }
@@ -96,6 +109,6 @@ writeFileSync(new URL("icon-512.png", out), render(512, { rounded: true }));
 writeFileSync(new URL("icon-maskable-512.png", out), render(512, { noteScale: 0.72 }));
 writeFileSync(
   new URL("icon.svg", out),
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff2d55"/><stop offset="1" stop-color="#7832e6"/></linearGradient></defs><rect width="100" height="100" rx="22" fill="url(#g)"/><ellipse cx="43" cy="68" rx="13.5" ry="10" transform="rotate(-20 43 68)" fill="#fff"/><path d="M51 22h5.5v45H51zM51 22h5.5L75 33v12L56.5 34z" fill="#fff"/></svg>`,
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="n" x1="0" y1="0" x2="0" y2="1"><stop offset="0.2" stop-color="#fff"/><stop offset="0.75" stop-color="#ddd"/></linearGradient></defs><rect width="100" height="100" rx="22" fill="#08080a"/><g fill="url(#n)"><ellipse cx="31.5" cy="68.5" rx="10.5" ry="7.8" transform="rotate(-24 31.5 68.5)"/><ellipse cx="62.5" cy="62.5" rx="10.5" ry="7.8" transform="rotate(-24 62.5 62.5)"/><path d="M36.2 30v38h5V30zM67.2 23.5v38.5h5V23.5zM36.2 27l36-7.5v10l-36 7.5z"/></g></svg>`,
 );
 console.log("icons written");

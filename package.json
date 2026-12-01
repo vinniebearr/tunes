@@ -1,6 +1,6 @@
 {
   "name": "tunes",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Personal offline-first music PWA for iPhone, based on the approach of ytify (n-ce/ytify).",
   "scripts": {
     "dev": "vite",
