@@ -8,7 +8,7 @@ const S = (props: P & { children: JSX.Element; fill?: boolean }) => (
     viewBox="0 0 24 24"
     fill={props.fill ? "currentColor" : "none"}
     stroke={props.fill ? "none" : "currentColor"}
-    stroke-width="2"
+    stroke-width="1.7"
     stroke-linecap="round"
     stroke-linejoin="round"
     class={props.class}
@@ -20,7 +20,7 @@ const S = (props: P & { children: JSX.Element; fill?: boolean }) => (
 
 export const IHome = (p: P) => <S {...p}><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" /></S>;
 export const ISearch = (p: P) => <S {...p}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></S>;
-export const ILibrary = (p: P) => <S {...p}><path d="M4 4v16M9 4v16M14 4.5l5 15" /></S>;
+export const ILibrary = (p: P) => <S {...p}><path d="M4 4v16M9 4v16M14 5l5 15" /></S>;
 export const ISettings = (p: P) => (
   <S {...p}>
     <circle cx="12" cy="12" r="3" />
@@ -28,12 +28,12 @@ export const ISettings = (p: P) => (
   </S>
 );
 export const IPlay = (p: P) => <S {...p} fill><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z" /></S>;
-export const IPause = (p: P) => <S {...p} fill><rect x="5.5" y="4" width="4.5" height="16" rx="1.2" /><rect x="14" y="4" width="4.5" height="16" rx="1.2" /></S>;
-export const INext = (p: P) => <S {...p} fill><path d="M3.5 5.2v13.6a.8.8 0 0 0 1.2.7L13 13v5.8a.8.8 0 0 0 1.2.7l8.2-6.8a.9.9 0 0 0 0-1.4l-8.2-6.8a.8.8 0 0 0-1.2.7V11L4.7 4.5a.8.8 0 0 0-1.2.7z" /></S>;
-export const IPrev = (p: P) => <S {...p} fill><path d="M20.5 5.2v13.6a.8.8 0 0 1-1.2.7L11 13v5.8a.8.8 0 0 1-1.2.7l-8.2-6.8a.9.9 0 0 1 0-1.4l8.2-6.8a.8.8 0 0 1 1.2.7V11l8.3-6.5a.8.8 0 0 1 1.2.7z" /></S>;
-export const IShuffle = (p: P) => <S {...p}><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5" /></S>;
-export const IRepeat = (p: P) => <S {...p}><path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" /></S>;
-export const IRepeatOne = (p: P) => <S {...p}><path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" /><path d="M11 10h1v4" /></S>;
+export const IPause = (p: P) => <S {...p} fill><rect x="6" y="4" width="4.2" height="16" rx="1.2" /><rect x="13.8" y="4" width="4.2" height="16" rx="1.2" /></S>;
+export const INext = (p: P) => <S {...p} fill><path d="M6 5.5v13a1 1 0 0 0 1.55.83L17 13v5h2V6h-2v5L7.55 4.67A1 1 0 0 0 6 5.5z" /></S>;
+export const IPrev = (p: P) => <S {...p} fill><path d="M18 5.5v13a1 1 0 0 1-1.55.83L7 13v5H5V6h2v5l9.45-6.33A1 1 0 0 1 18 5.5z" /></S>;
+export const IShuffle = (p: P) => <S {...p}><path d="M3 6h3.5c5 0 6 12 11 12H21M3 18h3.5c1.6 0 2.8-1.2 3.8-3M14 9c1-1.8 2.1-3 3.5-3H21M18 3l3 3-3 3M18 15l3 3-3 3" /></S>;
+export const IRepeat = (p: P) => <S {...p}><path d="M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3" /></S>;
+export const IRepeatOne = (p: P) => <S {...p}><path d="M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3" /><path d="M11.2 10.2 12.5 9.5v5" /></S>;
 export const IPlus = (p: P) => <S {...p}><path d="M12 5v14M5 12h14" /></S>;
 export const IPlusCircle = (p: P) => <S {...p}><circle cx="12" cy="12" r="9" /><path d="M12 8v8M8 12h8" /></S>;
 export const IMore = (p: P) => <S {...p} fill><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></S>;

@@ -54,7 +54,7 @@ function PlaylistView(props: { id: string }) {
             {tracks().length} songs{totalTime() ? ` · ${Math.round(totalTime() / 60)} min` : ""}
           </p>
           <div class="hero-buttons">
-            <button class="btn primary" disabled={!playable().length} onClick={() => playList(playable(), 0, { shuffle: false })}><IPlay size={18} /> Play</button>
+            <button class="btn primary play-action" disabled={!playable().length} onClick={() => playList(playable(), 0, { shuffle: false })}><IPlay size={18} /> Play</button>
             <button class="btn secondary" disabled={!playable().length} onClick={() => playList(playable(), 0, { shuffle: true })}><IShuffle size={18} /> Shuffle</button>
           </div>
           <label class="toggle-row">
@@ -130,7 +130,7 @@ function SpecialList(props: { page: Page }) {
           <Show when={isDownloads()}> · {formatBytes(totalSaved().bytes)} · {formatTime(tracks().reduce((s, t) => s + t.duration, 0))}</Show>
         </p>
         <div class="hero-buttons">
-          <button class="btn primary" disabled={!tracks().length} onClick={() => playList(tracks(), 0, { shuffle: false })}><IPlay size={18} /> Play</button>
+          <button class="btn primary play-action" disabled={!tracks().length} onClick={() => playList(tracks(), 0, { shuffle: false })}><IPlay size={18} /> Play</button>
           <button class="btn secondary" disabled={!tracks().length} onClick={() => playList(tracks(), 0, { shuffle: true })}><IShuffle size={18} /> Shuffle</button>
         </div>
       </div>

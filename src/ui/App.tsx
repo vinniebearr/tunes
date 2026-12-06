@@ -40,9 +40,8 @@ export function App() {
         <MiniPlayer />
         <nav class="tabbar">
           {TABS.map((t) => (
-            <button classList={{ on: nav.tab === t.id }} onClick={() => setTab(t.id)} aria-label={t.label}>
-              <t.icon size={24} />
-              <span>{t.label}</span>
+            <button classList={{ on: nav.tab === t.id }} onClick={() => setTab(t.id)} aria-label={t.label} aria-current={nav.tab === t.id ? "page" : undefined}>
+              <t.icon size={22} />
             </button>
           ))}
         </nav>

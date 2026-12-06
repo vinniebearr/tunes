@@ -6,6 +6,11 @@ import { initDownloader } from "./lib/downloader";
 import { initCloud } from "./lib/cloud";
 import { requestPersistence } from "./lib/storage";
 import { probeInstances } from "./lib/instances";
+// Inter Tight, bundled so it works offline (Helvetica Now is used instead where installed).
+import "@fontsource/inter-tight/latin-400.css";
+import "@fontsource/inter-tight/latin-500.css";
+import "@fontsource/inter-tight/latin-600.css";
+import "@fontsource/inter-tight/latin-700.css";
 import "./styles.css";
 
 render(() => <App />, document.getElementById("root")!);

@@ -32,13 +32,13 @@ export function MiniPlayer() {
             <div class="row-title">{cleanTitle(t().title)}</div>
             <div class="row-sub"><SongState id={t().id} /><span class="truncate">{cleanAuthor(t().author)}</span></div>
           </div>
-          <button class="icon-btn" aria-label={player.playing ? "Pause" : "Play"} onClick={(e) => { e.stopPropagation(); toggle(); }}>
-            <Show when={player.loading && !player.playing} fallback={player.playing ? <IPause size={26} /> : <IPlay size={26} />}>
-              <span class="spinner" />
+          <button class="play play-sm" aria-label={player.playing ? "Pause" : "Play"} onClick={(e) => { e.stopPropagation(); toggle(); }}>
+            <Show when={player.loading && !player.playing} fallback={player.playing ? <IPause size={18} /> : <IPlay size={18} />}>
+              <span class="spinner dark" />
             </Show>
           </button>
           <button class="icon-btn" aria-label="Next" onClick={(e) => { e.stopPropagation(); next(); }}>
-            <INext size={24} />
+            <INext size={22} />
           </button>
           <div class="mini-progress" style={{ width: `${progress()}%` }} />
         </div>
@@ -56,7 +56,6 @@ export function NowPlaying() {
       <Show when={current()}>
         {(t) => (
           <>
-            <div class="np-bg" style={{ "background-image": `url(https://i.ytimg.com/vi/${t().id}/mqdefault.jpg)` }} />
             <div class="np-top">
               <button class="icon-btn" aria-label="Close" onClick={() => setNowPlayingOpen(false)}><IDown size={28} /></button>
               <div class="np-source">
@@ -65,6 +64,7 @@ export function NowPlaying() {
               </div>
               <button class="icon-btn" aria-label="More" onClick={() => openSheet({ type: "track", track: t() })}><IMore size={22} /></button>
             </div>
+            <div class="np-card">
             <div class="np-art-wrap">
               <Artwork id={t().id} hq class="np-art" />
             </div>
@@ -94,16 +94,17 @@ export function NowPlaying() {
             </div>
             <div class="np-controls">
               <button class="icon-btn small" classList={{ on: player.shuffle }} aria-label="Shuffle" onClick={toggleShuffle}><IShuffle size={22} /></button>
-              <button class="icon-btn big" aria-label="Previous" onClick={prev}><IPrev size={38} /></button>
-              <button class="play-btn" aria-label={player.playing ? "Pause" : "Play"} onClick={toggle}>
-                <Show when={player.loading && !player.playing} fallback={player.playing ? <IPause size={40} /> : <IPlay size={40} />}>
-                  <span class="spinner big" />
+              <button class="icon-btn big" aria-label="Previous" onClick={prev}><IPrev size={30} /></button>
+              <button class="play play-lg" aria-label={player.playing ? "Pause" : "Play"} onClick={toggle}>
+                <Show when={player.loading && !player.playing} fallback={player.playing ? <IPause size={26} /> : <IPlay size={26} />}>
+                  <span class="spinner dark" />
                 </Show>
               </button>
-              <button class="icon-btn big" aria-label="Next" onClick={() => next()}><INext size={38} /></button>
+              <button class="icon-btn big" aria-label="Next" onClick={() => next()}><INext size={30} /></button>
               <button class="icon-btn small" classList={{ on: player.repeat !== "off" }} aria-label={`Repeat ${player.repeat}`} onClick={cycleRepeat}>
                 {player.repeat === "one" ? <IRepeatOne size={22} /> : <IRepeat size={22} />}
               </button>
+            </div>
             </div>
             <div class="np-bottom">
               <button class="icon-btn" aria-label="Queue" onClick={() => setQueueOpen(true)}><IQueue size={22} /></button>
