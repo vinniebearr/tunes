@@ -50,6 +50,7 @@ export const IQueue = (p: P) => <S {...p}><path d="M3 6h13M3 12h13M3 18h8M19 15v
 export const ITrash = (p: P) => <S {...p}><path d="M3 6h18M8 6V4h8v2M6 6l1 14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-14" /></S>;
 export const IDrag = (p: P) => <S {...p}><path d="M4 9h16M4 15h16" /></S>;
 export const IX = (p: P) => <S {...p}><path d="M18 6 6 18M6 6l12 12" /></S>;
+export const ISparkle = (p: P) => <S {...p}><path d="M11 4l1.9 5.1L18 11l-5.1 1.9L11 18l-1.9-5.1L4 11l5.1-1.9z" /><path d="M19 3v4M17 5h4M19 17v3M17.5 18.5h3" /></S>;
 export const IRadio = (p: P) => <S {...p}><circle cx="12" cy="12" r="2" /><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2" /></S>;
 export const IEdit = (p: P) => <S {...p}><path d="M12 20h9M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4z" /></S>;
 export const ISync = (p: P) => <S {...p}><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16M3 12a9 9 0 0 1 15.5-6.3L21 8" /><path d="M21 3v5h-5M3 21v-5h5" /></S>;

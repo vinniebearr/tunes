@@ -2,7 +2,7 @@ import { createStore } from "solid-js/store";
 import { createSignal } from "solid-js";
 import type { Track } from "../lib/types";
 
-export type Tab = "search" | "downloads" | "settings";
+export type Tab = "search" | "foryou" | "downloads" | "settings";
 
 /** `old`: the Old library page is open on top of the Downloads tab. */
 const [nav, setNav] = createStore<{ tab: Tab; old: boolean }>({ tab: "search", old: false });

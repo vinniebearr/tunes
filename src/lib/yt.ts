@@ -40,6 +40,15 @@ function isPlayable(v: InvVideo) {
   return !!v.videoId && !v.liveNow && !v.isUpcoming && (v.lengthSeconds || 0) > 0;
 }
 
+/** A single song, not an hour-long compilation, playlist, karaoke track or reaction. */
+export function looksLikeSong(t: Track): boolean {
+  return (
+    t.duration >= 80 &&
+    t.duration <= 600 &&
+    !/\b(full album|greatest hits|playlist|compilation|best (songs )?of|top \d+|hits (of|songs)|non-?stop|megamix|karaoke|reaction|tutorial|interview|trailer|teaser|behind the scenes)\b/i.test(t.title)
+  );
+}
+
 export async function search(q: string, page = 1, signal?: AbortSignal): Promise<Track[]> {
   const { data } = await apiFetch<InvVideo[]>(
     `/api/v1/search?q=${encodeURIComponent(q)}&type=video&page=${page}`,
@@ -314,7 +323,9 @@ export async function radio(seed: Track, signal?: AbortSignal): Promise<Track[]>
     if (signal?.aborted) throw e;
     // Fallback: "up next" recommendations from the video page.
     const info = await getVideoInfo(seed.id, { signal });
-    return info.related.filter((t) => t.id !== seed.id);
+    const related = info.related.filter((t) => t.id !== seed.id);
+    const songs = related.filter(looksLikeSong);
+    return songs.length ? songs : related;
   }
 }
 

@@ -4,6 +4,7 @@ A personal web app for iPhone: search for a song, listen to it, and save it as a
 
 - **Search and listen.** Streaming, radio and unlimited skips, with no ads.
 - **Download.** The arrow on any song makes an M4A with title, artist and cover. The audio is YouTube's own AAC, copied without re-encoding, so nothing is lost. (Converting to MP3 would only lower the quality.)
+- **For you.** Suggestions based on what you've downloaded, by genre and by artist. Genres come from Apple's public music catalogue: the app sends it artist names, nothing else. Suggestions are made on your phone and kept for a day.
 - **Save to your music folder** through the iPhone share menu.
 
 It's based on the approach of [ytify](https://github.com/n-ce/ytify) (GPL-3.0): audio-only YouTube streams through public [Invidious](https://invidious.io) instances. Licensed GPL-3.0.
@@ -78,6 +79,7 @@ As of Dec 2026, `yt.chocolatemoo53.com` and `eu.yt.chocolatemoo53.com` work from
 | Search, stream formats, radio | `src/lib/yt.ts` |
 | Downloads, batches, share sheet | `src/lib/exporter.ts` |
 | Fragmented AAC → tagged M4A | `src/lib/m4a.ts` |
+| Suggestions | `src/lib/recs.ts` |
 | Streaming player & queue | `src/lib/player.ts` |
 | Settings, old library | `src/lib/library.ts`, `src/lib/storage.ts` |
 

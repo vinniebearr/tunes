@@ -1,6 +1,6 @@
 {
   "name": "tunes",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Personal web app to search, preview and save songs as music files, based on the approach of ytify (n-ce/ytify).",
   "scripts": {
     "dev": "vite",

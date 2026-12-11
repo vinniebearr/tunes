@@ -212,6 +212,12 @@ h3.section .link { text-transform: none; letter-spacing: 0; font-size: 13px; }
 .queue-row { display: flex; align-items: center; }
 .queue-row .row { flex: 1; min-width: 0; }
 
+/* For you: one block per genre or artist */
+.rec { margin-bottom: 20px; }
+.rec-title { display: flex; justify-content: space-between; align-items: center; gap: 12px; font: 600 16px/1.25 var(--font-sans); margin: 0 0 4px; }
+.rec-title small { display: block; font-size: 13px; font-weight: 400; color: var(--color-text-muted); }
+.rec-title .link { font-size: 13px; flex-shrink: 0; }
+
 /* Playing: three gradient level bars over the art */
 .eq { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; gap: 2px; padding-bottom: 14px; background: rgba(4, 4, 5, 0.55); border-radius: var(--music-thumb-radius); }
 .eq i { width: 3px; background: var(--music-live); border-radius: 1px; animation: eq 0.9s var(--ease) infinite alternate; }
