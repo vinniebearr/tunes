@@ -1,20 +1,17 @@
 import { Match, Show, Switch } from "solid-js";
-import { nav, nowPlayingOpen, setTab, topPage, type Tab } from "./nav";
+import { nav, nowPlayingOpen, setTab, type Tab } from "./nav";
 import { MiniPlayer, NowPlaying } from "./Player";
 import { Sheets } from "./Sheets";
 import { ExportTray } from "./ExportTray";
 import { toastMessage } from "../lib/toast";
-import { Home } from "../views/Home";
 import { Search } from "../views/Search";
-import { Library } from "../views/Library";
+import { Downloads, OldLibrary } from "../views/Downloads";
 import { Settings } from "../views/Settings";
-import { PageView } from "../views/PlaylistView";
-import { IHome, ILibrary, ISearch, ISettings } from "./icons";
+import { IDownload, ISearch, ISettings } from "./icons";
 
-const TABS: { id: Tab; label: string; icon: typeof IHome }[] = [
-  { id: "home", label: "Home", icon: IHome },
+const TABS: { id: Tab; label: string; icon: typeof ISearch }[] = [
   { id: "search", label: "Search", icon: ISearch },
-  { id: "library", label: "Library", icon: ILibrary },
+  { id: "downloads", label: "Downloads", icon: IDownload },
   { id: "settings", label: "Settings", icon: ISettings },
 ];
 
@@ -22,20 +19,12 @@ export function App() {
   return (
     <>
       <main classList={{ hidden: nowPlayingOpen() }}>
-        <Show
-          when={topPage()}
-          keyed
-          fallback={
-            <Switch>
-              <Match when={nav.tab === "home"}><Home /></Match>
-              <Match when={nav.tab === "search"}><Search /></Match>
-              <Match when={nav.tab === "library"}><Library /></Match>
-              <Match when={nav.tab === "settings"}><Settings /></Match>
-            </Switch>
-          }
-        >
-          {(page) => <PageView page={page} />}
-        </Show>
+        <Switch>
+          <Match when={nav.tab === "search"}><Search /></Match>
+          <Match when={nav.tab === "downloads" && nav.old}><OldLibrary /></Match>
+          <Match when={nav.tab === "downloads"}><Downloads /></Match>
+          <Match when={nav.tab === "settings"}><Settings /></Match>
+        </Switch>
       </main>
       <div class="bottom">
         <ExportTray />

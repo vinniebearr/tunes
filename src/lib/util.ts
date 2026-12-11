@@ -71,7 +71,7 @@ export function debounce<A extends unknown[]>(fn: (...a: A) => void, ms: number)
 /** Strips noise such as "(Official Video)" from YouTube titles for a cleaner music UI. */
 export function cleanTitle(title: string): string {
   return title
-    .replace(/\s*[([](official\s*(music\s*)?(video|audio|lyric(s)?\s*video|visualizer)|lyrics?|audio|hd|hq|4k|mv|m\/v)[)\]]/gi, "")
+    .replace(/\s*[([](official\s*(music\s*)?(video|audio|lyric(s)?\s*video|visualizer)(\s+(re)?master(ed)?)?|lyrics?|audio|hd|hq|4k|mv|m\/v)[)\]]/gi, "")
     .trim();
 }
 

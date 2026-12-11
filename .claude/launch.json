@@ -6,12 +6,6 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "preview"],
       "port": 4173
-    },
-    {
-      "name": "mock-supabase",
-      "runtimeExecutable": "node",
-      "runtimeArgs": ["scripts/mock-supabase.mjs"],
-      "port": 54321
     }
   ]
 }

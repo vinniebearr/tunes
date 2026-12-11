@@ -1,10 +1,7 @@
 /**
- * On-device audio storage.
- *
- * Saved songs live in the Origin Private File System (fast, file-backed, not
- * counted against localStorage). If OPFS isn't usable we fall back to Blobs in
- * IndexedDB. In-progress downloads are kept as chunks in IndexedDB so they can
- * resume after iOS suspends the app.
+ * Audio that older versions of Tunes kept inside the app (Origin Private File
+ * System, or IndexedDB as a fallback). New downloads go out as files instead,
+ * so this only reads those songs, and deletes them when the user asks.
  */
 import { createStore } from "solid-js/store";
 import { lsGet, lsSet } from "./util";
@@ -25,10 +22,6 @@ export { saved };
 
 function persistIndex() {
   lsSet(INDEX_KEY, saved);
-}
-
-export function isSaved(id: string) {
-  return !!saved[id];
 }
 
 /* ---------- IndexedDB ---------- */
@@ -65,86 +58,9 @@ function tx<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) 
 
 /* ---------- OPFS ---------- */
 
-let opfsOk: Promise<boolean> | null = null;
-let worker: Worker | null = null;
-let msgId = 0;
-const pending = new Map<number, { resolve: () => void; reject: (e: Error) => void }>();
-
 async function audioDir(): Promise<FileSystemDirectoryHandle> {
   const root = await navigator.storage.getDirectory();
   return root.getDirectoryHandle(DIR, { create: true });
-}
-
-function workerWrite(name: string, buffer: ArrayBuffer): Promise<void> {
-  if (!worker) {
-    worker = new Worker(new URL("./opfs-worker.ts", import.meta.url), { type: "module" });
-    worker.onmessage = (e: MessageEvent<{ id: number; ok: boolean; error?: string }>) => {
-      const p = pending.get(e.data.id);
-      if (!p) return;
-      pending.delete(e.data.id);
-      if (e.data.ok) p.resolve();
-      else p.reject(new Error(e.data.error));
-    };
-  }
-  const id = ++msgId;
-  return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
-    worker!.postMessage({ id, dir: DIR, name, buffer }, [buffer]);
-  });
-}
-
-async function opfsWrite(name: string, blob: Blob) {
-  const dir = await audioDir();
-  const fh = await dir.getFileHandle(name, { create: true });
-  if ("createWritable" in fh) {
-    const w = await (fh as FileSystemFileHandle & { createWritable(): Promise<FileSystemWritableFileStream> }).createWritable();
-    await w.write(blob);
-    await w.close();
-  } else {
-    await workerWrite(name, await blob.arrayBuffer());
-  }
-  const written = await fh.getFile();
-  if (written.size !== blob.size) throw new Error(`OPFS size mismatch (${written.size} != ${blob.size})`);
-}
-
-function opfsAvailable(): Promise<boolean> {
-  if (!opfsOk) {
-    opfsOk = (async () => {
-      try {
-        if (!navigator.storage?.getDirectory) return false;
-        const probe = new Blob([new Uint8Array([1, 2, 3, 4])]);
-        await opfsWrite(".probe", probe);
-        const dir = await audioDir();
-        await dir.removeEntry(".probe");
-        return true;
-      } catch (e) {
-        console.warn("OPFS unavailable, using IndexedDB", e);
-        return false;
-      }
-    })();
-  }
-  return opfsOk;
-}
-
-export async function storageBackend(): Promise<"opfs" | "idb"> {
-  return (await opfsAvailable()) ? "opfs" : "idb";
-}
-
-/* ---------- public API ---------- */
-
-export async function putAudio(id: string, blob: Blob, meta: { mime: string; itag: number }) {
-  let store: "opfs" | "idb" = "idb";
-  if (await opfsAvailable()) {
-    try {
-      await opfsWrite(id, blob);
-      store = "opfs";
-    } catch (e) {
-      console.warn("OPFS write failed, falling back to IndexedDB", e);
-    }
-  }
-  if (store === "idb") await tx("audio", "readwrite", (s) => s.put(blob, id));
-  setSaved(id, { size: blob.size, mime: meta.mime, itag: meta.itag, at: Date.now(), store });
-  persistIndex();
 }
 
 /**
@@ -193,59 +109,18 @@ export async function deleteAudio(id: string) {
   }
 }
 
-/* ---------- download chunks ---------- */
-
-export function putPart(id: string, n: number, blob: Blob) {
-  return tx("parts", "readwrite", (s) => s.put(blob, `${id}#${String(n).padStart(5, "0")}`));
-}
-
-export async function getParts(id: string): Promise<Blob[]> {
-  const range = IDBKeyRange.bound(`${id}#`, `${id}#￿`);
-  return tx<Blob[]>("parts", "readonly", (s) => s.getAll(range));
-}
-
-export async function countParts(id: string): Promise<number> {
-  const range = IDBKeyRange.bound(`${id}#`, `${id}#￿`);
-  return tx<number>("parts", "readonly", (s) => s.count(range));
-}
-
-export function clearParts(id: string) {
-  const range = IDBKeyRange.bound(`${id}#`, `${id}#￿`);
-  return tx("parts", "readwrite", (s) => s.delete(range));
-}
-
-async function partOwners(): Promise<Set<string>> {
-  const keys = await tx<IDBValidKey[]>("parts", "readonly", (s) => s.getAllKeys());
-  return new Set(keys.map((k) => String(k).split("#")[0]));
-}
-
-/* ---------- maintenance ---------- */
-
-/**
- * Makes the index and the bytes agree: drops index entries whose file is gone,
- * deletes files nothing points to, and removes chunks of abandoned downloads.
- */
-export async function reconcileStorage(keepPartsFor: Set<string>) {
+/** Permanently removes every song kept inside the app, and leftovers of unfinished downloads. */
+export async function clearSavedAudio() {
+  for (const id of Object.keys(saved)) await deleteAudio(id);
+  await tx("audio", "readwrite", (s) => s.clear()).catch(() => {});
+  await tx("parts", "readwrite", (s) => s.clear()).catch(() => {});
   try {
-    const opfsFiles = new Set<string>();
-    if (await opfsAvailable()) {
-      const dir = await audioDir();
-      // @ts-expect-error values() exists on FileSystemDirectoryHandle in all supporting browsers
-      for await (const entry of dir.values()) if (entry.kind === "file") opfsFiles.add(entry.name);
-    }
-    const idbKeys = new Set((await tx<IDBValidKey[]>("audio", "readonly", (s) => s.getAllKeys())).map(String));
-    for (const [id, info] of Object.entries(saved)) {
-      const present = info.store === "opfs" ? opfsFiles.has(id) : idbKeys.has(id);
-      if (!present) setSaved(id, undefined!);
-    }
-    persistIndex();
-    const dir = opfsFiles.size ? await audioDir() : null;
-    for (const name of opfsFiles) if (!saved[name] && dir) await dir.removeEntry(name).catch(() => {});
-    for (const id of idbKeys) if (!saved[id]) await tx("audio", "readwrite", (s) => s.delete(id));
-    for (const id of await partOwners()) if (!keepPartsFor.has(id)) await clearParts(id);
-  } catch (e) {
-    console.warn("reconcile failed", e);
+    await (await navigator.storage.getDirectory()).removeEntry(DIR, { recursive: true });
+  } catch {
+    /* nothing there */
   }
+  localStorage.removeItem("tunes.jobs.v1");
+  localStorage.removeItem("tunes.offline.v1");
 }
 
 export function totalSaved(ids?: Iterable<string>): { bytes: number; count: number } {
@@ -270,10 +145,4 @@ export async function requestPersistence(): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-export async function storageEstimate(): Promise<{ usage: number; quota: number; persisted: boolean }> {
-  const est = (await navigator.storage?.estimate?.()) || {};
-  const persisted = (await navigator.storage?.persisted?.()) || false;
-  return { usage: est.usage || 0, quota: est.quota || 0, persisted };
 }

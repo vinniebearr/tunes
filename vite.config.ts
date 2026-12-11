@@ -20,7 +20,7 @@ export default defineConfig({
       manifest: {
         name: "Tunes",
         short_name: "Tunes",
-        description: "Ad-free music with offline playlists.",
+        description: "Search, listen, and save songs as music files.",
         id: base,
         start_url: base,
         scope: base,

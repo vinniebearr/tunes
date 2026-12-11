@@ -1,15 +1,11 @@
-import { For, Show, createResource, createSignal } from "solid-js";
-import { isOffline, lib, playlists, setPlaylistOffline, updateSettings } from "../lib/library";
+import { For, Show, createSignal } from "solid-js";
+import { lib, updateSettings } from "../lib/library";
 import { allInstances, discoverInstances, healthOf, normalizeOrigin, resetHealth, DEFAULT_INSTANCES } from "../lib/instances";
 import { qualityInfo, testInstance } from "../lib/yt";
-import { requestPersistence, storageBackend, storageEstimate, totalSaved } from "../lib/storage";
-import { cloud, isSignedIn, setCloudConfig, signIn, signOut, signUp, syncNow } from "../lib/cloud";
-import { exportBackup, importBackup } from "../lib/backup";
 import { toast } from "../lib/toast";
 import { clearLog, logEntries } from "../lib/log";
 import { formatBytes } from "../lib/util";
-import { LIKED_ID, type Quality } from "../lib/types";
-import { openSheet } from "../ui/nav";
+import type { Quality } from "../lib/types";
 import { Header } from "./common";
 
 function Segmented<T extends string>(props: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
@@ -31,9 +27,6 @@ export function Settings() {
       <Header title="Settings" large />
       <Playback />
       <Downloads />
-      <Storage />
-      <Account />
-      <Backup />
       <Instances />
       <Diagnostics />
       <About />
@@ -44,7 +37,7 @@ export function Settings() {
 function Playback() {
   return (
     <section class="group">
-      <h3>Playback</h3>
+      <h3>Listening</h3>
       <div class="cell column">
         <span>Streaming quality</span>
         <Segmented
@@ -54,7 +47,7 @@ function Playback() {
         />
         <small>
           {lib.settings.streamQuality === "low"
-            ? `≈ ${perSong("low")} per song streamed (${qualityInfo("low").codec}). Saved songs use no data.`
+            ? `≈ ${perSong("low")} per song streamed (${qualityInfo("low").codec}).`
             : `≈ ${perSong("normal")} per song streamed (${qualityInfo("normal").codec}).`}
         </small>
       </div>
@@ -67,166 +60,20 @@ function Playback() {
 }
 
 function Downloads() {
+  // The old "High" setting was the same file as Normal: YouTube has nothing better in M4A.
+  const quality = () => (lib.settings.downloadQuality === "low" ? "low" : "normal");
   return (
     <section class="group">
       <h3>Downloads</h3>
       <div class="cell column">
         <span>Download quality</span>
         <Segmented
-          value={lib.settings.downloadQuality}
-          options={(["low", "normal", "high"] as Quality[]).map((q) => ({ value: q, label: qualityInfo(q).label }))}
-          onChange={(v) => updateSettings({ downloadQuality: v })}
+          value={quality()}
+          options={[{ value: "low", label: "Small" }, { value: "normal", label: "Best" }]}
+          onChange={(v) => updateSettings({ downloadQuality: v as Quality })}
         />
-        <div class="quality-table">
-          <For each={["low", "normal", "high"] as Quality[]}>
-            {(q) => (
-              <div classList={{ on: lib.settings.downloadQuality === q }}>
-                <b>{qualityInfo(q).label}</b>
-                <span>{qualityInfo(q).codec}</span>
-                <span>≈ {perSong(q)} / song</span>
-              </div>
-            )}
-          </For>
-        </div>
-        <small>Applies to new downloads. Songs are saved as M4A (AAC), which iPhone plays natively.</small>
+        <small>≈ {perSong(quality())} per song ({qualityInfo(quality()).codec}). Saved as M4A with title, artist and cover.</small>
       </div>
-    </section>
-  );
-}
-
-function Storage() {
-  const [est, { refetch }] = createResource(async () => ({ ...(await storageEstimate()), backend: await storageBackend() }));
-  const removeAll = () =>
-    openSheet({
-      type: "confirm",
-      title: "Remove all downloads?",
-      message: "All songs stay in your playlists and can be streamed. You can download them again anytime.",
-      action: "Remove all",
-      destructive: true,
-      onConfirm: () => {
-        setPlaylistOffline(LIKED_ID, false);
-        playlists().forEach((p) => setPlaylistOffline(p.id, false));
-        toast("Downloads removed");
-        setTimeout(refetch, 500);
-      },
-    });
-  return (
-    <section class="group">
-      <h3>Storage</h3>
-      <div class="cell">
-        <span>Saved music<small>{totalSaved().count} songs{est() ? ` · stored in ${est()!.backend === "opfs" ? "private file system" : "IndexedDB"}` : ""}</small></span>
-        <b>{formatBytes(totalSaved().bytes)}</b>
-      </div>
-      <Show when={est()}>
-        <div class="cell">
-          <span>
-            Protected from cleanup
-            <small>{est()!.persisted ? "iOS won't delete your downloads to free space." : "Add Tunes to your Home Screen, then tap Enable."}</small>
-          </span>
-          <Show when={!est()!.persisted} fallback={<b class="ok">On</b>}>
-            <button class="btn small secondary" onClick={async () => { toast((await requestPersistence()) ? "Storage protected" : "Not granted — install to Home Screen first"); refetch(); }}>Enable</button>
-          </Show>
-        </div>
-        <div class="cell"><span>Total app storage<small>Of {formatBytes(est()!.quota)} available to Tunes</small></span><b>{formatBytes(est()!.usage)}</b></div>
-      </Show>
-      <For each={[lib.playlists[LIKED_ID], ...playlists()]}>
-        {(p) => (
-          <div class="cell">
-            <span>{p.name}<small>{isOffline(p.id) ? `${totalSaved(p.trackIds).count}/${p.trackIds.length} saved` : "Not downloaded"}</small></span>
-            <Show when={isOffline(p.id)} fallback={<button class="btn small secondary" onClick={() => setPlaylistOffline(p.id, true)}>Download</button>}>
-              <b>{formatBytes(totalSaved(p.trackIds).bytes)}</b>
-              <button class="link danger" onClick={() => setPlaylistOffline(p.id, false)}>Remove</button>
-            </Show>
-          </div>
-        )}
-      </For>
-      <button class="cell danger" onClick={removeAll}>Remove all downloads</button>
-    </section>
-  );
-}
-
-function Account() {
-  const [email, setEmail] = createSignal(cloud.email);
-  const [password, setPassword] = createSignal("");
-  const [busy, setBusy] = createSignal(false);
-  const [showServer, setShowServer] = createSignal(!cloud.config);
-  const [url, setUrl] = createSignal(cloud.fromEnv ? "" : cloud.config?.url || "");
-  const [key, setKey] = createSignal(cloud.fromEnv ? "" : cloud.config?.anonKey || "");
-  const [signedIn, setSignedIn] = createSignal(isSignedIn());
-
-  const act = async (fn: () => Promise<unknown>) => {
-    setBusy(true);
-    try {
-      await fn();
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), 4000);
-    } finally {
-      setBusy(false);
-      setSignedIn(isSignedIn());
-    }
-  };
-
-  return (
-    <section class="group">
-      <h3>Account &amp; sync</h3>
-      <p class="group-note">Optional. Syncs playlists, liked songs and settings between devices — never audio. On a new device, sign in and your music downloads again.</p>
-      <Show
-        when={signedIn()}
-        fallback={
-          <Show when={cloud.config} fallback={<p class="group-note">Set up your free Supabase project first (see README), then enter its details below.</p>}>
-            <form class="cell column" onSubmit={(e) => { e.preventDefault(); act(() => signIn(email(), password())); }}>
-              <input class="text-input" type="email" autocomplete="username" placeholder="Email" value={email()} onInput={(e) => setEmail(e.currentTarget.value)} />
-              <input class="text-input" type="password" autocomplete="current-password" placeholder="Password" value={password()} onInput={(e) => setPassword(e.currentTarget.value)} />
-              <div class="sheet-buttons">
-                <button type="button" class="btn secondary" disabled={busy() || !email() || password().length < 6} onClick={() => act(async () => {
-                  const r = await signUp(email(), password());
-                  toast(r === "signed-in" ? "Account created" : "Check your email to confirm, then sign in", 4000);
-                })}>Create account</button>
-                <button type="submit" class="btn primary" disabled={busy() || !email() || !password()}>{busy() ? "…" : "Sign in"}</button>
-              </div>
-            </form>
-          </Show>
-        }
-      >
-        <div class="cell">
-          <span>{cloud.email}<small>{cloud.status === "syncing" ? "Syncing…" : cloud.status === "error" ? cloud.error : cloud.lastSync ? `Synced ${new Date(cloud.lastSync).toLocaleString()}` : "Not synced yet"}</small></span>
-          <button class="btn small secondary" disabled={cloud.status === "syncing"} onClick={() => act(syncNow)}>Sync now</button>
-        </div>
-        <button class="cell danger" onClick={() => act(signOut)}>Sign out</button>
-      </Show>
-      <button class="cell link-cell" onClick={() => setShowServer(!showServer())}>
-        {showServer() ? "Hide server settings" : "Server settings"}{cloud.fromEnv ? " (built-in)" : ""}
-      </button>
-      <Show when={showServer()}>
-        <form class="cell column" onSubmit={(e) => { e.preventDefault(); setCloudConfig(url(), key()); toast(url() ? "Saved" : "Using built-in settings"); }}>
-          <input class="text-input" placeholder="Supabase project URL (https://xxxx.supabase.co)" value={url()} onInput={(e) => setUrl(e.currentTarget.value)} />
-          <input class="text-input" placeholder="Supabase anon (public) key" value={key()} onInput={(e) => setKey(e.currentTarget.value)} />
-          <button class="btn secondary" type="submit">Save server settings</button>
-        </form>
-      </Show>
-    </section>
-  );
-}
-
-function Backup() {
-  let file!: HTMLInputElement;
-  return (
-    <section class="group">
-      <h3>Backup</h3>
-      <p class="group-note">A small file with your playlists and likes (no audio). Save it to iCloud Drive with “Save to Files”.</p>
-      <button class="cell link-cell" onClick={async () => { const r = await exportBackup(); if (r !== "cancelled") toast("Backup exported"); }}>Export backup…</button>
-      <button class="cell link-cell" onClick={() => file.click()}>Import backup…</button>
-      <input ref={file} type="file" accept="application/json,.json" hidden onChange={async (e) => {
-        const f = e.currentTarget.files?.[0];
-        e.currentTarget.value = "";
-        if (!f) return;
-        try {
-          const r = await importBackup(f);
-          toast(`Imported: ${r.playlists} playlists, ${r.songs} songs`, 3500);
-        } catch (err) {
-          toast(err instanceof Error ? err.message : "Import failed", 4000);
-        }
-      }} />
     </section>
   );
 }
@@ -326,7 +173,7 @@ function About() {
     <section class="group">
       <h3>About</h3>
       <p class="group-note">
-        Tunes {__APP_VERSION__} — a personal, ad-free music player. Built on the approach of{" "}
+        Tunes {__APP_VERSION__} — search, listen, and save songs as music files. Built on the approach of{" "}
         <a href="https://github.com/n-ce/ytify" target="_blank" rel="noreferrer">ytify</a> by n-ce. Free software under the GPL-3.0 license.
         Audio comes from YouTube through public Invidious instances; this app isn't affiliated with YouTube.
       </p>

@@ -154,7 +154,7 @@ async function load(index: number, opts: { autoplay?: boolean; startAt?: number 
     if (blob) {
       src = blobUrl(track.id, blob);
     } else if (!navigator.onLine) {
-      toast(`“${cleanTitle(track.title)}” isn't downloaded`);
+      toast(`“${cleanTitle(track.title)}” needs internet to play`);
       setPlayer("loading", false);
       return skipToPlayable(index, opts.autoplay);
     } else {

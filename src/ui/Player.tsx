@@ -1,6 +1,5 @@
 import { For, Show, createSignal, onMount } from "solid-js";
 import {
-  audio,
   current,
   cycleRepeat,
   moveInQueue,
@@ -13,13 +12,11 @@ import {
   toggleShuffle,
   clearUpcoming,
 } from "../lib/player";
-import { isLiked, toggleLike } from "../lib/library";
 import { cleanAuthor, cleanTitle, formatTime } from "../lib/util";
-import { toast } from "../lib/toast";
-import { Artwork, SongState, TrackRow } from "./TrackRow";
+import { Artwork, DownloadButton, TrackRow } from "./TrackRow";
 import { nowPlayingOpen, openSheet, queueOpen, setNowPlayingOpen, setQueueOpen } from "./nav";
 import { makeSortable } from "./sortable";
-import { IDown, IHeart, IHeartFill, IMore, INext, IPause, IPlay, IPlusCircle, IPrev, IQueue, IRepeat, IRepeatOne, IShuffle } from "./icons";
+import { IDown, IMore, INext, IPause, IPlay, IPrev, IQueue, IRepeat, IRepeatOne, IShuffle } from "./icons";
 
 export function MiniPlayer() {
   const progress = () => (player.duration ? (player.time / player.duration) * 100 : 0);
@@ -30,7 +27,7 @@ export function MiniPlayer() {
           <Artwork id={t().id} size={40} />
           <div class="row-text">
             <div class="row-title">{cleanTitle(t().title)}</div>
-            <div class="row-sub"><SongState id={t().id} /><span class="truncate">{cleanAuthor(t().author)}</span></div>
+            <div class="row-sub"><span class="truncate">{cleanAuthor(t().author)}</span></div>
           </div>
           <button class="play play-sm" aria-label={player.playing ? "Pause" : "Play"} onClick={(e) => { e.stopPropagation(); toggle(); }}>
             <Show when={player.loading && !player.playing} fallback={player.playing ? <IPause size={18} /> : <IPlay size={18} />}>
@@ -59,8 +56,7 @@ export function NowPlaying() {
             <div class="np-top">
               <button class="icon-btn" aria-label="Close" onClick={() => setNowPlayingOpen(false)}><IDown size={28} /></button>
               <div class="np-source">
-                <SongState id={t().id} />
-                {player.source === "local" ? "Playing from iPhone" : player.source === "stream" ? "Streaming" : ""}
+                Preview
               </div>
               <button class="icon-btn" aria-label="More" onClick={() => openSheet({ type: "track", track: t() })}><IMore size={22} /></button>
             </div>
@@ -73,10 +69,7 @@ export function NowPlaying() {
                 <div class="np-title">{cleanTitle(t().title)}</div>
                 <div class="np-artist">{cleanAuthor(t().author)}</div>
               </div>
-              <button class="icon-btn" aria-label="Add to playlist" onClick={() => openSheet({ type: "add", tracks: [t()] })}><IPlusCircle size={26} /></button>
-              <button class="icon-btn like" classList={{ on: isLiked(t().id) }} aria-label="Like" onClick={() => toast(toggleLike(t()) ? "Added to Liked Songs" : "Removed from Liked Songs")}>
-                {isLiked(t().id) ? <IHeartFill size={26} /> : <IHeart size={26} />}
-              </button>
+              <DownloadButton track={t()} size={26} />
             </div>
             <div class="np-scrub">
               <input
@@ -133,7 +126,7 @@ function Queue() {
           {(t) => (
             <>
               <h3 class="section">Now playing</h3>
-              <TrackRow track={t()} onPlay={() => {}} showState />
+              <TrackRow track={t()} onPlay={() => {}} />
             </>
           )}
         </Show>
@@ -158,5 +151,3 @@ function Queue() {
     </div>
   );
 }
-
-export { audio };

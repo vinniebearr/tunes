@@ -1,13 +1,12 @@
 {
   "name": "tunes",
-  "version": "1.4.0",
-  "description": "Personal offline-first music PWA for iPhone, based on the approach of ytify (n-ce/ytify).",
+  "version": "2.0.0",
+  "description": "Personal web app to search, preview and save songs as music files, based on the approach of ytify (n-ce/ytify).",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 4173 --host",
-    "icons": "node scripts/make-icons.mjs",
-    "mock-supabase": "node scripts/mock-supabase.mjs"
+    "icons": "node scripts/make-icons.mjs"
   },
   "license": "GPL-3.0-only",
   "type": "module",

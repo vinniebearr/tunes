@@ -1,5 +1,5 @@
 /**
- * Saves songs out of the app as normal music files (tagged M4A), for any
+ * The downloader: saves songs out of the app as normal music files (tagged M4A), for any
  * music player that reads files.
  *
  * A web app can't write to an iPhone folder by itself. It can hand finished
@@ -7,6 +7,7 @@
  * folder). iOS only opens that sheet from a tap, so songs are prepared first
  * and then wait in a tray until Save is tapped.
  */
+import { createMemo, createRoot } from "solid-js";
 import { createStore } from "solid-js/store";
 import { lib } from "./library";
 import { record } from "./instances";
@@ -14,7 +15,7 @@ import { toM4A } from "./m4a";
 import { getAudio, saved } from "./storage";
 import { toast } from "./toast";
 import type { Track } from "./types";
-import { cleanAuthor, cleanTitle } from "./util";
+import { cleanAuthor, cleanTitle, lsGet, lsSet } from "./util";
 import { forgetVideoInfo, getVideoInfo } from "./yt";
 
 export interface ExportItem {
@@ -28,7 +29,30 @@ export const exportItems = () => exportsStore.items;
 
 const files = new Map<string, File>();
 const WINDOW = 8 * 1024 * 1024; // YouTube slows requests above ~10 MB to a crawl
-const SHARE_MAX = 25; // keeps the share sheet responsive and memory in check
+// Finished files wait in memory, so prepare them in batches: an iPhone kills a web app that holds too much.
+const BATCH_FILES = 20;
+const BATCH_BYTES = 150 * 1024 * 1024;
+
+/* ---------- what was saved before ---------- */
+
+const HISTORY_KEY = "tunes.exported.v1";
+const [history, setHistory] = createStore<{ items: Track[] }>({ items: lsGet<Track[]>(HISTORY_KEY, []) });
+export const exported = () => history.items;
+const exportedIds = createRoot(() => createMemo(() => new Set(history.items.map((t) => t.id))));
+export const wasExported = (id: string) => exportedIds().has(id);
+
+function remember(tracks: Track[]) {
+  const ids = new Set(tracks.map((t) => t.id));
+  setHistory("items", [...tracks.map((t) => ({ ...t })), ...history.items.filter((t) => !ids.has(t.id))].slice(0, 2000));
+  lsSet(HISTORY_KEY, history.items);
+}
+
+export function forgetHistory() {
+  setHistory("items", []);
+  lsSet(HISTORY_KEY, []);
+}
+
+/* ---------- preparing files ---------- */
 
 /** "Artist - Song" titles are split so players list the artist and song properly. */
 export function songNames(t: Track): { title: string; artist: string } {
@@ -115,12 +139,18 @@ function patch(id: string, p: Partial<ExportItem>) {
   setStore("items", (i) => i.track.id === id, p);
 }
 
+function batchFull() {
+  let bytes = 0;
+  files.forEach((f) => (bytes += f.size));
+  return files.size >= BATCH_FILES || bytes >= BATCH_BYTES;
+}
+
 let running = false;
 async function run() {
   if (running) return;
   running = true;
   try {
-    for (;;) {
+    while (!batchFull()) {
       const item = exportsStore.items.find((i) => i.status === "waiting");
       if (!item) break;
       const { track } = item;
@@ -164,14 +194,19 @@ export function clearExports() {
 
 /** Opens the share sheet with the finished files. Must be called straight from a tap. */
 export async function saveExports() {
-  const ready = exportsStore.items.filter((i) => i.status === "ready").slice(0, SHARE_MAX);
+  const ready = exportsStore.items.filter((i) => i.status === "ready");
   const list = ready.map((i) => files.get(i.track.id)!);
   if (!list.length) return;
   const ids = new Set(ready.map((i) => i.track.id));
+  const done = () => {
+    remember(ready.map((i) => i.track));
+    drop(ids);
+    run(); // next batch, if any
+  };
   if (navigator.canShare?.({ files: list })) {
     try {
       await navigator.share({ files: list });
-      drop(ids);
+      done();
     } catch (e) {
       // Closing the share sheet keeps the songs in the tray.
       if ((e as DOMException).name !== "AbortError") toast("Couldn't open the share menu, tap Save again");
@@ -186,5 +221,5 @@ export async function saveExports() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
-  drop(ids);
+  done();
 }

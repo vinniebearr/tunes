@@ -1,5 +1,5 @@
-import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
-import { lib } from "../lib/library";
+import { For, Show, createSignal, onCleanup } from "solid-js";
+import { recent } from "../lib/library";
 import { playTrack } from "../lib/player";
 import { search, suggestions, warm } from "../lib/yt";
 import { saved } from "../lib/storage";
@@ -46,7 +46,7 @@ export function Search() {
       setRecentSearches(r);
       lsSet(RECENT_KEY, r);
     }
-    if (!online()) return setError("You're offline. Search only works with internet — your library below still works.");
+    if (!online()) return setError("You're offline. Search needs internet.");
     ctrl?.abort();
     ctrl = new AbortController();
     setLoading(true);
@@ -66,15 +66,6 @@ export function Search() {
     }
   };
   onCleanup(() => ctrl?.abort());
-
-  // Matches from your own library work offline too.
-  const libraryMatches = createMemo(() => {
-    const q = query().trim().toLowerCase();
-    if (q.length < 2) return [];
-    return Object.values(lib.tracks)
-      .filter((t) => t.title.toLowerCase().includes(q) || t.author.toLowerCase().includes(q))
-      .slice(0, 5);
-  });
 
   return (
     <div class="page">
@@ -102,11 +93,6 @@ export function Search() {
         </div>
       </Show>
 
-      <Show when={libraryMatches().length && query() !== submitted()}>
-        <h3 class="section">In your library</h3>
-        <For each={libraryMatches()}>{(t) => <TrackRow track={t} onPlay={() => playTrack(t)} />}</For>
-      </Show>
-
       <Show when={!submitted() && !query() && recentSearches().length}>
         <h3 class="section">
           Recent searches
@@ -115,6 +101,14 @@ export function Search() {
         <div class="recent-searches">
           <For each={recentSearches()}>{(s) => <button onClick={() => { setQuery(s); run(s); }}>{s}</button>}</For>
         </div>
+      </Show>
+
+      <Show when={!submitted() && !query() && recent.items.length}>
+        <h3 class="section">Recently played</h3>
+        <For each={recent.items.slice(0, 20)}>{(t) => <TrackRow track={t} onPlay={() => playTrack(t)} />}</For>
+      </Show>
+      <Show when={!submitted() && !query() && !recent.items.length && !recentSearches().length}>
+        <p class="empty">Search for a song, tap it to listen, and tap the arrow to download it to your music folder.</p>
       </Show>
 
       <Show when={error()}><p class="empty error-text">{error()}</p></Show>
