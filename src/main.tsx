@@ -1,7 +1,7 @@
 import { render } from "solid-js/web";
 import { registerSW } from "virtual:pwa-register";
 import { App } from "./ui/App";
-import { initPlayer } from "./lib/player";
+import { initPlayer, player } from "./lib/player";
 import { initDownloader } from "./lib/downloader";
 import { initCloud } from "./lib/cloud";
 import { requestPersistence } from "./lib/storage";
@@ -12,6 +12,7 @@ import "@fontsource/inter-tight/latin-500.css";
 import "@fontsource/inter-tight/latin-600.css";
 import "@fontsource/inter-tight/latin-700.css";
 import "./styles.css";
+import { exportItems } from "./lib/exporter";
 
 render(() => <App />, document.getElementById("root")!);
 
@@ -26,5 +27,12 @@ document.addEventListener("visibilitychange", () => document.visibilityState ===
 window.addEventListener("online", () => probeInstances());
 
 if ("serviceWorker" in navigator && !import.meta.env.DEV) {
-  registerSW({ immediate: true });
+  registerSW({
+    immediate: true,
+    // A new version reloads the page. Never do that in the middle of a song or while
+    // files are waiting to be saved: it would cut the music off. It applies on the next launch.
+    onNeedReload: () => {
+      if (!player.playing && !player.loading && !exportItems().length) location.reload();
+    },
+  });
 }

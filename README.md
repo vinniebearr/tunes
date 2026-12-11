@@ -78,6 +78,20 @@ Tips:
 
 ---
 
+## Saving songs as music files
+
+**⋯ → Save as music file** on any song (or on a whole playlist) makes a normal M4A with title, artist and cover, for use in any music player. When it's ready, tap **Save** and pick **Save to Files**.
+
+To always save to the same folder, make a Shortcut once:
+
+1. **Shortcuts → +**, name it *Save to Music*, then in its details turn on **Show in Share Sheet** and let it receive **Files** and **Media**.
+2. Add the action **Save File**, turn **Ask Where to Save** off, and choose your music folder.
+3. In Tunes, tap **Save** and pick *Save to Music* in the share menu.
+
+Known limit: iOS can't resume a paused Home Screen web app from the lock screen ([WebKit bug 243258](https://bugs.webkit.org/show_bug.cgi?id=243258)). Saved files in a regular music app don't have that problem.
+
+---
+
 ## 4. When music servers are down
 
 Search and streaming rely on public Invidious instances run by volunteers. They come and go, and YouTube blocks some of them from time to time. **Your saved songs are never affected.**

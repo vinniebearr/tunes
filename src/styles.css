@@ -349,6 +349,12 @@ h3.section .link { text-transform: none; letter-spacing: 0; font-size: 13px; }
   -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
   border-radius: var(--radius-pill); overflow: hidden;
 }
+.tray {
+  display: flex; align-items: center; gap: 10px; width: 100%; max-width: 560px; padding: 10px 8px 10px 16px;
+  background: var(--music-sheet); border: 1px solid var(--glass-border); border-radius: var(--radius-lg);
+  box-shadow: var(--glass-highlight), var(--shadow-md);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+}
 .mini .art { border-radius: 50%; width: 44px !important; height: 44px !important; }
 .mini .row-title { font-size: 14px; font-weight: 500; }
 .mini .row-sub { font-size: 12px; }
@@ -482,10 +488,10 @@ h3.section .link { text-transform: none; letter-spacing: 0; font-size: 13px; }
 }
 /* Reduced transparency (or no backdrop blur): glass becomes solid */
 @media (prefers-reduced-transparency: reduce) {
-  .sync-card, .welcome, .search-box, .pill, .segmented, .hero .toggle-row, .mini, .tabbar, .np-card, .sheet, .toast, .queue, .header {
+  .sync-card, .welcome, .search-box, .pill, .segmented, .hero .toggle-row, .mini, .tray, .tabbar, .np-card, .sheet, .toast, .queue, .header {
     background: #0e0e11; -webkit-backdrop-filter: none; backdrop-filter: none;
   }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .sync-card, .welcome, .search-box, .pill, .segmented, .hero .toggle-row, .mini, .tabbar, .np-card, .sheet, .toast, .queue, .header { background: #0e0e11; }
+  .sync-card, .welcome, .search-box, .pill, .segmented, .hero .toggle-row, .mini, .tray, .tabbar, .np-card, .sheet, .toast, .queue, .header { background: #0e0e11; }
 }

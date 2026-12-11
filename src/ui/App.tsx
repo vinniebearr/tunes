@@ -2,6 +2,7 @@ import { Match, Show, Switch } from "solid-js";
 import { nav, nowPlayingOpen, setTab, topPage, type Tab } from "./nav";
 import { MiniPlayer, NowPlaying } from "./Player";
 import { Sheets } from "./Sheets";
+import { ExportTray } from "./ExportTray";
 import { toastMessage } from "../lib/toast";
 import { Home } from "../views/Home";
 import { Search } from "../views/Search";
@@ -37,6 +38,7 @@ export function App() {
         </Show>
       </main>
       <div class="bottom">
+        <ExportTray />
         <MiniPlayer />
         <nav class="tabbar">
           {TABS.map((t) => (

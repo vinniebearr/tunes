@@ -498,7 +498,7 @@ async function resume() {
 /** After resuming, make sure time actually moves; if not, nudge, then reload at the same spot. */
 function watchResume(from: number, token: number) {
   const stuck = () =>
-    token === loadToken && !audio.paused && audio.readyState >= 3 /* has data */ && audio.currentTime - from < 0.25;
+    token === loadToken && !audio.paused && audio.readyState >= 3 /* has data */ && Math.abs(audio.currentTime - from) < 0.25;
   setTimeout(() => {
     if (!stuck()) return;
     log("silent after resume, re-seeking");
@@ -685,7 +685,38 @@ function registerMediaHandlers() {
   set("seekbackward", null);
 }
 
+/**
+ * A stream whose connection dies doesn't raise an error: the music just goes
+ * quiet. If a streamed song makes no progress for 12s, fetch it again and
+ * continue from the same spot (a few times at most).
+ */
+function watchStalls() {
+  let lastTime = -1;
+  let since = Date.now();
+  let retriesFor = "";
+  let retries = 0;
+  setInterval(() => {
+    const moving = audio.currentTime !== lastTime;
+    if (moving || audio.paused || player.source !== "stream" || !navigator.onLine || loadedId !== current()?.id) {
+      lastTime = audio.currentTime;
+      since = Date.now();
+      return;
+    }
+    if (Date.now() - since < 12000) return;
+    since = Date.now();
+    const id = loadedId!;
+    if (retriesFor !== id) {
+      retriesFor = id;
+      retries = 0;
+    }
+    if (++retries > 3) return;
+    log(`stream stalled at ${lastTime.toFixed(1)}s, fetching it again`);
+    reloadAt(lastTime);
+  }, 3000);
+}
+
 export function initPlayer() {
+  watchStalls();
   registerMediaHandlers();
   document.addEventListener("visibilitychange", () => log(`app ${document.visibilityState}`));
   const t = current();

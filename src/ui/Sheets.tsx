@@ -8,6 +8,7 @@ import {
   isOffline,
   lib,
   playlists,
+  playlistTracks,
   removeFromPlaylist,
   renamePlaylist,
   setPlaylistOffline,
@@ -16,6 +17,7 @@ import {
 import { LIKED_ID, type Track } from "../lib/types";
 import { addToQueue, playNext, removeFromQueue, startRadio } from "../lib/player";
 import { dl, syncAll } from "../lib/downloader";
+import { exportTracks } from "../lib/exporter";
 import { totalSaved } from "../lib/storage";
 import { toast } from "../lib/toast";
 import { cleanAuthor, cleanTitle, formatBytes } from "../lib/util";
@@ -80,6 +82,7 @@ function TrackSheet(props: { track: Track; playlistId?: string; queueIndex?: num
       </div>
       <div class="sheet-actions">
         <Action icon={isLiked(t.id) ? <IHeartFill /> : <IHeart />} label={isLiked(t.id) ? "Remove from Liked Songs" : "Add to Liked Songs"} onClick={run(() => toast(toggleLike(t) ? "Added to Liked Songs" : "Removed from Liked Songs"))} />
+        <Action icon={<IDownload />} label="Save as music file" onClick={run(() => exportTracks([t]))} />
         <Action icon={<IPlus />} label="Add to playlist…" onClick={() => openSheet({ type: "add", tracks: [t] })} />
         <Action icon={<INextUp />} label="Play next" onClick={run(() => playNext(t))} />
         <Action icon={<IQueue />} label="Add to queue" onClick={run(() => addToQueue(t))} />
@@ -190,6 +193,13 @@ function PlaylistSheet(props: { id: string }) {
     <Show when={p()}>
       <div class="sheet-title">{p().name}</div>
       <div class="sheet-actions">
+        <Show when={p().trackIds.length}>
+          <Action
+            icon={<IDownload />}
+            label={`Save ${p().trackIds.length} song${p().trackIds.length === 1 ? "" : "s"} as music files`}
+            onClick={() => { const list = playlistTracks(props.id); closeSheet(); exportTracks(list); }}
+          />
+        </Show>
         <Show when={props.id !== LIKED_ID}>
           <Action
             icon={<IEdit />}
